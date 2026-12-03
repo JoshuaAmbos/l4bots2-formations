@@ -50,7 +50,7 @@ if (!("CurrentPreset" in ::L4BFormations))
 	return (totalSlots < maxCap) ? totalSlots : maxCap;
 }
 
-class ::Left4Bots.Automation.HoldFormation extends ::Left4Bots.Automation.Task
+::Left4Bots.Automation.HoldFormation <- class extends ::Left4Bots.Automation.Task
 {
 	_holdSlots = null;
 	_tankSlots = null;
@@ -239,7 +239,7 @@ class ::Left4Bots.Automation.HoldFormation extends ::Left4Bots.Automation.Task
 		{
 		}
 	}
-}
+};
 
 ::Left4Bots.Automation.DoHoldFormation <- function(presetKey, holdTime = 0.0, canPause = true)
 {
