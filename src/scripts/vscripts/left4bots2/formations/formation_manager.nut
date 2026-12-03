@@ -307,6 +307,90 @@ if (!("CurrentPreset" in ::L4BFormations))
 	}
 }
 
+::L4BFormations._DispatchChatCommand <- function(player, rawText)
+{
+	if (player == null || !player.IsValid() || rawText == null)
+	{
+		return false;
+	}
+
+	local text = strip(rawText).tolower();
+
+	if (text == "!form" || text == "!form_debug")
+	{
+		local key = ::L4BFormations._GetMapPresetKey();
+		if (key == null)
+		{
+			Say(null, "[L4BFormations] No preset found for this map.", false);
+			return true;
+		}
+		::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].hold, false);
+		Say(null, "[L4BFormations] Drew holdout slots for '" + key + "' (20s).", false);
+		return true;
+	}
+	else if (text == "!tankform")
+	{
+		local key = ::L4BFormations._GetMapPresetKey();
+		if (key == null || !("tank" in ::L4BFormations.Presets[key]))
+		{
+			Say(null, "[L4BFormations] No tank-spread preset found for this map.", false);
+			return true;
+		}
+		::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].tank, true);
+		Say(null, "[L4BFormations] Drew tank-spread slots for '" + key + "' (20s).", false);
+		return true;
+	}
+	else if (text == "!pos" || text == "!form_pos")
+	{
+		local snapped = ::L4BFormations.SnapToNav(player.GetOrigin());
+		local vecStr = format("Vector(%.2f, %.2f, %.2f),", snapped.x, snapped.y, snapped.z);
+		Say(null, "[L4BFormations] " + vecStr, false);
+		printl("[L4BFormations] " + vecStr);
+		return true;
+	}
+	else if (text == "!reform")
+	{
+		local key = ::L4BFormations._GetMapPresetKey();
+		if (key == null)
+		{
+			Say(null, "[L4BFormations] No preset found for this map.", false);
+			return true;
+		}
+		::Left4Bots.Automation.DoHoldFormation(key);
+		Say(null, "[L4BFormations] Re-entering formation '" + key + "'.", false);
+		return true;
+	}
+
+	return false;
+}
+
+::L4BFormations._OnInterceptChat <- function(msg, speaker)
+{
+	if (speaker == null || !speaker.IsValid() || msg == null)
+	{
+		return true;
+	}
+
+	local text = msg;
+	local name = speaker.GetPlayerName() + ": ";
+	local idx = msg.find(name);
+	if (idx != null)
+	{
+		text = msg.slice(idx + name.len());
+	}
+	else
+	{
+		local colon = msg.find(": ");
+		if (colon != null)
+		{
+			text = msg.slice(colon + 2);
+		}
+	}
+
+	::L4BFormations._DispatchChatCommand(speaker, text);
+	return true;
+}
+
 ::L4BFormations._HandlePlayerSay <- function(params)
 {
 	if (!("text" in params) || !("userid" in params))
@@ -314,59 +398,19 @@ if (!("CurrentPreset" in ::L4BFormations))
 		return;
 	}
 
-	local text = strip(params.text).tolower();
 	local player = g_MapScript.GetPlayerFromUserID(params.userid);
-	if (player == null || !player.IsValid())
-	{
-		return;
-	}
-
-	if (text == "!form" || text == "!form_debug")
-	{
-		local key = ::L4BFormations._GetMapPresetKey();
-		if (key == null)
-		{
-			ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
-			return;
-		}
-		::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].hold, false);
-		ClientPrint(player, 3, "[L4BFormations] Drew holdout slots for '" + key + "' (20s).");
-	}
-	else if (text == "!tankform")
-	{
-		local key = ::L4BFormations._GetMapPresetKey();
-		if (key == null || !("tank" in ::L4BFormations.Presets[key]))
-		{
-			ClientPrint(player, 3, "[L4BFormations] No tank-spread preset found for this map.");
-			return;
-		}
-		::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].tank, true);
-		ClientPrint(player, 3, "[L4BFormations] Drew tank-spread slots for '" + key + "' (20s).");
-	}
-	else if (text == "!pos" || text == "!form_pos")
-	{
-		local snapped = ::L4BFormations.SnapToNav(player.GetOrigin());
-		local vecStr = format("Vector(%.2f, %.2f, %.2f),", snapped.x, snapped.y, snapped.z);
-		ClientPrint(player, 3, "[L4BFormations] " + vecStr);
-		printl("[L4BFormations] " + vecStr);
-	}
-	else if (text == "!reform")
-	{
-		local key = ::L4BFormations._GetMapPresetKey();
-		if (key == null)
-		{
-			ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
-			return;
-		}
-		::Left4Bots.Automation.DoHoldFormation(key);
-		ClientPrint(player, 3, "[L4BFormations] Re-entering formation '" + key + "'.");
-	}
+	::L4BFormations._DispatchChatCommand(player, params.text);
 }
 
 if (!("EventsRegistered" in ::L4BFormations))
 {
 	::L4BFormations.EventsRegistered <- true;
-	if ("Left4Bots" in getroottable() && "Events" in ::Left4Bots && "OnGameEvent_player_say" in ::Left4Bots.Events)
+	if ("HooksHub" in getroottable() && "SetInterceptChat" in ::HooksHub)
+	{
+		::HooksHub.SetInterceptChat("L4BFormations", ::L4BFormations._OnInterceptChat);
+		Msg("[L4BFormations] Registered HooksHub.SetInterceptChat\n");
+	}
+	else if ("Left4Bots" in getroottable() && "Events" in ::Left4Bots && "OnGameEvent_player_say" in ::Left4Bots.Events)
 	{
 		::L4BFormations._OrigOnPlayerSay <- ::Left4Bots.Events.OnGameEvent_player_say;
 		::Left4Bots.Events.OnGameEvent_player_say = function(params)
@@ -377,5 +421,6 @@ if (!("EventsRegistered" in ::L4BFormations))
 				::L4BFormations._OrigOnPlayerSay(params);
 			}
 		};
+		Msg("[L4BFormations] Wrapped Left4Bots.Events.OnGameEvent_player_say\n");
 	}
 }
