@@ -29,7 +29,7 @@ IncludeScript("left4bots2/formations/formation_manager");
 	}
 }
 
-::Left4Bots.Automation.OnConcept <- function(concept, query)
+::Left4Bots.Automation.OnConcept <- function(who, subject, concept, query)
 {
 	switch (concept)
 	{

@@ -117,12 +117,18 @@ class ::Left4Bots.Automation.HoldFormation extends ::Left4Bots.Automation.Task
 		}
 	}
 
-	function Update()
+	function Think()
 	{
+		if (!_started)
+		{
+			return;
+		}
+
 		if (_holdTime > 0.0 && (Time() - _startTime) >= _holdTime)
 		{
 			_CancelAllBotWaits();
-			return false;
+			_l4b.Automation.DeleteTasks(_target, _order, _destEnt, _destPos, _destLookAtPos);
+			return;
 		}
 
 		local hasTank = (_l4b.Tanks.len() > 0 && _tankSlots.len() > 0);
@@ -135,13 +141,13 @@ class ::Left4Bots.Automation.HoldFormation extends ::Left4Bots.Automation.Task
 		local activeSlots = _tankMode ? _tankSlots : _holdSlots;
 		if (activeSlots.len() == 0)
 		{
-			return true;
+			return;
 		}
 
 		local slotLimit = ::L4BFormations.GetActiveSlotLimit(activeSlots.len());
 		if (slotLimit <= 0)
 		{
-			return true;
+			return;
 		}
 
 		local bots = _GetValidBots();
@@ -219,8 +225,6 @@ class ::Left4Bots.Automation.HoldFormation extends ::Left4Bots.Automation.Task
 				_l4b.BotOrderAdd(bot, "wait", null, null, pos, null, 0.0, _canPause);
 			}
 		}
-
-		return true;
 	}
 
 	function Stop()
@@ -316,7 +320,7 @@ if (!("EventsRegistered" in ::L4BFormations))
 			}
 
 			local text = strip(params.text);
-			local player = GetPlayerFromUserID(params.userid);
+			local player = g_MapScript.GetPlayerFromUserID(params.userid);
 			if (player == null || !player.IsValid())
 			{
 				return;
