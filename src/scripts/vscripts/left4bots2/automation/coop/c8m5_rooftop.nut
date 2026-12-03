@@ -4,6 +4,7 @@ IncludeScript("left4bots2/formations/formation_manager");
 
 ::Left4Bots.Automation.step <- 0;
 ::Left4Bots.Automation.checkpointleft <- false;
+::Left4Bots.Automation.formationStarted <- false;
 
 ::Left4Bots.Automation.OnFlow <- function(prevFlowPercent, curFlowPercent)
 {
@@ -43,10 +44,30 @@ IncludeScript("left4bots2/formations/formation_manager");
 	}
 	else if (concept == "concepthospitalpilotontheway")
 	{
-		::Left4Bots.Automation.DoHoldFormation("c8m5_rooftop");
+		if (!::Left4Bots.Automation.formationStarted)
+		{
+			::Left4Bots.Automation.formationStarted = true;
+			::Left4Bots.Automation.DoHoldFormation("c8m5_rooftop");
+			::Left4Bots.Automation.StartTasks(true);
+		}
 	}
 	else if (concept == "FinalVehicleSpotted")
 	{
 		::Left4Bots.Automation.ResetTasks();
 	}
+}
+
+::Left4Bots.Automation.Events.OnGameEvent_finale_start <- function(params)
+{
+	if (!::Left4Bots.Automation.formationStarted)
+	{
+		::Left4Bots.Automation.formationStarted = true;
+		::Left4Bots.Automation.DoHoldFormation("c8m5_rooftop");
+		::Left4Bots.Automation.StartTasks(true);
+	}
+}
+
+::Left4Bots.Automation.Events.OnGameEvent_finale_vehicle_ready <- function(params)
+{
+	::Left4Bots.Automation.ResetTasks();
 }

@@ -17,11 +17,11 @@ if (!("L4BFormations" in getroottable()))
 	{
 		hold =
 		[
-			// Slots 0..3: Core 4-survivor squad on radio shack upper roof corners
-			Vector(5783, 8444, 6080),
-			Vector(5783, 8340, 6080),
-			Vector(5875, 8444, 6080),
-			Vector(5875, 8340, 6080),
+			// Slots 0..3: Core 4-survivor squad (in-game !pos high-ground positions)
+			Vector(6000.00, 9087.50, 6084.03),
+			Vector(5856.00, 8556.00, 6084.03),
+			Vector(6137.50, 7937.50, 6084.03),
+			Vector(5968.50, 8318.50, 6084.03),
 
 			// Slots 4..7: Extended 8-survivor perimeter on main roof below radio shack
 			Vector(6040, 8460, 5920),

@@ -254,7 +254,7 @@ if (!("CurrentPreset" in ::L4BFormations))
 
 	::L4BFormations.CurrentPreset = presetKey;
 	::Left4Bots.Automation.ResetTasks();
-	::Left4Bots.Automation.AddCustomTask(::Left4Bots.Automation.HoldFormation(preset.hold, tankSlots, holdTime, canPause));
+	return ::Left4Bots.Automation.AddCustomTask(::Left4Bots.Automation.HoldFormation(preset.hold, tankSlots, holdTime, canPause));
 }
 
 ::L4BFormations._GetMapPresetKey <- function()
@@ -357,6 +357,7 @@ if (!("CurrentPreset" in ::L4BFormations))
 			return true;
 		}
 		::Left4Bots.Automation.DoHoldFormation(key);
+		::Left4Bots.Automation.StartTasks(true);
 		Say(null, "[L4BFormations] Re-entering formation '" + key + "'.", false);
 		return true;
 	}
