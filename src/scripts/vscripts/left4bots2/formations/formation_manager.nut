@@ -307,67 +307,75 @@ class ::Left4Bots.Automation.HoldFormation extends ::Left4Bots.Automation.Task
 	}
 }
 
+::L4BFormations._HandlePlayerSay <- function(params)
+{
+	if (!("text" in params) || !("userid" in params))
+	{
+		return;
+	}
+
+	local text = strip(params.text).tolower();
+	local player = g_MapScript.GetPlayerFromUserID(params.userid);
+	if (player == null || !player.IsValid())
+	{
+		return;
+	}
+
+	if (text == "!form" || text == "!form_debug")
+	{
+		local key = ::L4BFormations._GetMapPresetKey();
+		if (key == null)
+		{
+			ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
+			return;
+		}
+		::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].hold, false);
+		ClientPrint(player, 3, "[L4BFormations] Drew holdout slots for '" + key + "' (20s).");
+	}
+	else if (text == "!tankform")
+	{
+		local key = ::L4BFormations._GetMapPresetKey();
+		if (key == null || !("tank" in ::L4BFormations.Presets[key]))
+		{
+			ClientPrint(player, 3, "[L4BFormations] No tank-spread preset found for this map.");
+			return;
+		}
+		::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].tank, true);
+		ClientPrint(player, 3, "[L4BFormations] Drew tank-spread slots for '" + key + "' (20s).");
+	}
+	else if (text == "!pos" || text == "!form_pos")
+	{
+		local snapped = ::L4BFormations.SnapToNav(player.GetOrigin());
+		local vecStr = format("Vector(%.2f, %.2f, %.2f),", snapped.x, snapped.y, snapped.z);
+		ClientPrint(player, 3, "[L4BFormations] " + vecStr);
+		printl("[L4BFormations] " + vecStr);
+	}
+	else if (text == "!reform")
+	{
+		local key = ::L4BFormations._GetMapPresetKey();
+		if (key == null)
+		{
+			ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
+			return;
+		}
+		::Left4Bots.Automation.DoHoldFormation(key);
+		ClientPrint(player, 3, "[L4BFormations] Re-entering formation '" + key + "'.");
+	}
+}
+
 if (!("EventsRegistered" in ::L4BFormations))
 {
 	::L4BFormations.EventsRegistered <- true;
-	::L4BFormations.Events <-
+	if ("Left4Bots" in getroottable() && "Events" in ::Left4Bots && "OnGameEvent_player_say" in ::Left4Bots.Events)
 	{
-		OnGameEvent_player_say = function(params)
+		::L4BFormations._OrigOnPlayerSay <- ::Left4Bots.Events.OnGameEvent_player_say;
+		::Left4Bots.Events.OnGameEvent_player_say = function(params)
 		{
-			if (!("text" in params) || !("userid" in params))
+			::L4BFormations._HandlePlayerSay(params);
+			if (::L4BFormations._OrigOnPlayerSay != null)
 			{
-				return;
+				::L4BFormations._OrigOnPlayerSay(params);
 			}
-
-			local text = strip(params.text);
-			local player = g_MapScript.GetPlayerFromUserID(params.userid);
-			if (player == null || !player.IsValid())
-			{
-				return;
-			}
-
-			if (text == "!form" || text == "!form_debug")
-			{
-				local key = ::L4BFormations._GetMapPresetKey();
-				if (key == null)
-				{
-					ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
-					return;
-				}
-				::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].hold, false);
-				ClientPrint(player, 3, "[L4BFormations] Drew holdout slots for '" + key + "' (20s).");
-			}
-			else if (text == "!tankform")
-			{
-				local key = ::L4BFormations._GetMapPresetKey();
-				if (key == null || !("tank" in ::L4BFormations.Presets[key]))
-				{
-					ClientPrint(player, 3, "[L4BFormations] No tank-spread preset found for this map.");
-					return;
-				}
-				::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].tank, true);
-				ClientPrint(player, 3, "[L4BFormations] Drew tank-spread slots for '" + key + "' (20s).");
-			}
-			else if (text == "!pos" || text == "!form_pos")
-			{
-				local snapped = ::L4BFormations.SnapToNav(player.GetOrigin());
-				local vecStr = format("Vector(%.2f, %.2f, %.2f),", snapped.x, snapped.y, snapped.z);
-				ClientPrint(player, 3, "[L4BFormations] " + vecStr);
-				printl("[L4BFormations] " + vecStr);
-			}
-			else if (text == "!reform")
-			{
-				local key = ::L4BFormations._GetMapPresetKey();
-				if (key == null)
-				{
-					ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
-					return;
-				}
-				::Left4Bots.Automation.DoHoldFormation(key);
-				ClientPrint(player, 3, "[L4BFormations] Re-entering formation '" + key + "'.");
-			}
-		}
-	};
-
-	__CollectEventCallbacks(::L4BFormations.Events, "OnGameEvent_", "GameEventCallbacks", RegisterScriptGameEventListener);
+		};
+	}
 }
