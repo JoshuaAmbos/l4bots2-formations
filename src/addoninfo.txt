@@ -1,0 +1,10 @@
+"AddonInfo"
+{
+	addonSteamAppID		550
+	addontitle			"Left 4 Bots 2 - Finale Formations"
+	addonversion		"1.0.0"
+	addontagline		"Dynamic 4- and 8-survivor finale holdout formations and Tank-kiting spreads for Left 4 Bots 2."
+	addonauthor			"l4b2_formations_dev"
+	addonDescription	"Extends Left 4 Bots 2 with dynamic 4-survivor and 8-survivor finale holdout formations and Tank-kiting spreads, starting with No Mercy Finale (c8m5_rooftop)."
+	addonContent_Script	1
+}

@@ -1,0 +1,369 @@
+// Dynamic 4- and 8-survivor holdout formation & Tank-spread manager for Left 4 Bots 2.
+
+IncludeScript("left4bots2/formations/formation_presets");
+
+if (!("L4BFormations" in getroottable()))
+{
+	::L4BFormations <- {};
+}
+
+if (!("CurrentPreset" in ::L4BFormations))
+{
+	::L4BFormations.CurrentPreset <- null;
+}
+
+::L4BFormations.SnapToNav <- function(pos)
+{
+	try
+	{
+		local area = NavMesh.GetNearestNavArea(pos, 220.0, false, true);
+		if (area != null)
+		{
+			local center = area.GetCenter();
+			local dz = center.z - pos.z;
+			if (dz < 0)
+			{
+				dz = -dz;
+			}
+			if (dz < 64.0)
+			{
+				return Vector(center.x, center.y, center.z + 4.0);
+			}
+		}
+	}
+	catch (e)
+	{
+		printl("[L4BFormations] SnapToNav error: " + e);
+	}
+	return pos;
+}
+
+::L4BFormations.GetActiveSlotLimit <- function(totalSlots)
+{
+	local survivorCount = 0;
+	if ("Left4Bots" in getroottable() && "Survivors" in ::Left4Bots)
+	{
+		survivorCount = ::Left4Bots.Survivors.len();
+	}
+
+	local maxCap = (survivorCount > 4) ? 8 : 4;
+	return (totalSlots < maxCap) ? totalSlots : maxCap;
+}
+
+class ::Left4Bots.Automation.HoldFormation extends ::Left4Bots.Automation.Task
+{
+	_holdSlots = null;
+	_tankSlots = null;
+	_botSlotMap = null;
+	_tankMode = false;
+	_startTime = 0.0;
+	_holdTime = 0.0;
+	_canPause = true;
+
+	constructor(holdSlots, tankSlots = null, holdTime = 0.0, canPause = true)
+	{
+		base.constructor("bots", "HoldFormation", null, null, null, holdTime, canPause);
+
+		_holdSlots = [];
+		if (holdSlots != null)
+		{
+			foreach (pos in holdSlots)
+			{
+				_holdSlots.append(::L4BFormations.SnapToNav(pos));
+			}
+		}
+
+		_tankSlots = [];
+		if (tankSlots != null)
+		{
+			foreach (pos in tankSlots)
+			{
+				_tankSlots.append(::L4BFormations.SnapToNav(pos));
+			}
+		}
+
+		_botSlotMap = {};
+		_tankMode = false;
+		_startTime = Time();
+		_holdTime = holdTime;
+		_canPause = canPause;
+	}
+
+	function _GetValidBots()
+	{
+		local bots = [];
+		foreach (bot in _l4b.Survivors)
+		{
+			if (bot != null && bot.IsValid() && IsPlayerABot(bot) && !bot.IsDead() && !bot.IsDying())
+			{
+				bots.append(bot);
+			}
+		}
+		return bots;
+	}
+
+	function _CancelAllBotWaits()
+	{
+		foreach (bot in _l4b.Survivors)
+		{
+			if (bot != null && bot.IsValid() && IsPlayerABot(bot))
+			{
+				local scope = bot.GetScriptScope();
+				if (scope != null && "BotCancelOrders" in scope)
+				{
+					scope.BotCancelOrders("wait");
+				}
+			}
+		}
+	}
+
+	function Update()
+	{
+		if (_holdTime > 0.0 && (Time() - _startTime) >= _holdTime)
+		{
+			_CancelAllBotWaits();
+			return false;
+		}
+
+		local hasTank = (_l4b.Tanks.len() > 0 && _tankSlots.len() > 0);
+		if (hasTank != _tankMode)
+		{
+			_tankMode = hasTank;
+			_botSlotMap.clear();
+		}
+
+		local activeSlots = _tankMode ? _tankSlots : _holdSlots;
+		if (activeSlots.len() == 0)
+		{
+			return true;
+		}
+
+		local slotLimit = ::L4BFormations.GetActiveSlotLimit(activeSlots.len());
+		if (slotLimit <= 0)
+		{
+			return true;
+		}
+
+		local bots = _GetValidBots();
+		local aliveById = {};
+		foreach (bot in bots)
+		{
+			aliveById[bot.GetPlayerUserId()] <- bot;
+		}
+
+		// Prune dead, invalid, or out-of-range bot assignments
+		local toRemove = [];
+		local usedSlots = {};
+		foreach (uid, slotIdx in _botSlotMap)
+		{
+			if (!(uid in aliveById) || slotIdx < 0 || slotIdx >= slotLimit)
+			{
+				toRemove.append(uid);
+			}
+			else
+			{
+				usedSlots[slotIdx] <- true;
+			}
+		}
+		foreach (uid in toRemove)
+		{
+			delete _botSlotMap[uid];
+		}
+
+		// Assign newly joined/revived bots to the nearest unoccupied active slot
+		foreach (bot in bots)
+		{
+			local uid = bot.GetPlayerUserId();
+			if (!(uid in _botSlotMap))
+			{
+				local botPos = bot.GetOrigin();
+				local bestIdx = -1;
+				local bestDistSq = 0.0;
+
+				for (local i = 0; i < slotLimit; i++)
+				{
+					if (i in usedSlots)
+					{
+						continue;
+					}
+
+					local distSq = (botPos - activeSlots[i]).LengthSqr();
+					if (bestIdx == -1 || distSq < bestDistSq)
+					{
+						bestIdx = i;
+						bestDistSq = distSq;
+					}
+				}
+
+				if (bestIdx != -1)
+				{
+					_botSlotMap[uid] <- bestIdx;
+					usedSlots[bestIdx] <- true;
+				}
+			}
+		}
+
+		// Issue wait orders for each assigned bot
+		foreach (bot in bots)
+		{
+			local uid = bot.GetPlayerUserId();
+			if (!(uid in _botSlotMap))
+			{
+				continue;
+			}
+
+			local pos = activeSlots[_botSlotMap[uid]];
+			if (!_l4b.BotHasOrder(bot, "wait", null, pos))
+			{
+				bot.GetScriptScope().BotCancelOrders("wait");
+				_l4b.BotOrderAdd(bot, "wait", null, null, pos, null, 0.0, _canPause);
+			}
+		}
+
+		return true;
+	}
+
+	function Stop()
+	{
+		_CancelAllBotWaits();
+		_botSlotMap.clear();
+		try
+		{
+			base.Stop();
+		}
+		catch (e)
+		{
+		}
+	}
+}
+
+::Left4Bots.Automation.DoHoldFormation <- function(presetKey, holdTime = 0.0, canPause = true)
+{
+	if (!(presetKey in ::L4BFormations.Presets))
+	{
+		printl("[L4BFormations] Unknown preset key: " + presetKey);
+		return;
+	}
+
+	local preset = ::L4BFormations.Presets[presetKey];
+	local tankSlots = ("tank" in preset) ? preset.tank : null;
+
+	::L4BFormations.CurrentPreset = presetKey;
+	::Left4Bots.Automation.ResetTasks();
+	::Left4Bots.Automation.AddCustomTask(::Left4Bots.Automation.HoldFormation(preset.hold, tankSlots, holdTime, canPause));
+}
+
+::L4BFormations._GetMapPresetKey <- function()
+{
+	if (::L4BFormations.CurrentPreset != null && (::L4BFormations.CurrentPreset in ::L4BFormations.Presets))
+	{
+		return ::L4BFormations.CurrentPreset;
+	}
+
+	local mapName = Director.GetMapName();
+	if (mapName in ::L4BFormations.Presets)
+	{
+		return mapName;
+	}
+	return null;
+}
+
+::L4BFormations._DrawFormationSlots <- function(slots, isTank = false)
+{
+	local duration = 20.0;
+	local mins = Vector(-12, -12, 0);
+	local maxs = Vector(12, 12, 24);
+
+	for (local i = 0; i < slots.len(); i++)
+	{
+		local snapped = ::L4BFormations.SnapToNav(slots[i]);
+		local r = 0;
+		local g = 255;
+		local b = 0;
+		local label = "Slot " + i;
+
+		if (isTank)
+		{
+			r = 255;
+			g = 80;
+			b = 80;
+			label = "Tank " + i;
+		}
+		else if (i >= 4)
+		{
+			// 8-player-only slots in amber
+			r = 255;
+			g = 175;
+			b = 0;
+			label = "Slot " + i + " (8p)";
+		}
+
+		DebugDrawBox(snapped, mins, maxs, r, g, b, 120, duration);
+		DebugDrawText(snapped + Vector(0, 0, 32), label, false, duration);
+	}
+}
+
+if (!("EventsRegistered" in ::L4BFormations))
+{
+	::L4BFormations.EventsRegistered <- true;
+	::L4BFormations.Events <-
+	{
+		OnGameEvent_player_say = function(params)
+		{
+			if (!("text" in params) || !("userid" in params))
+			{
+				return;
+			}
+
+			local text = strip(params.text);
+			local player = GetPlayerFromUserID(params.userid);
+			if (player == null || !player.IsValid())
+			{
+				return;
+			}
+
+			if (text == "!form" || text == "!form_debug")
+			{
+				local key = ::L4BFormations._GetMapPresetKey();
+				if (key == null)
+				{
+					ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
+					return;
+				}
+				::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].hold, false);
+				ClientPrint(player, 3, "[L4BFormations] Drew holdout slots for '" + key + "' (20s).");
+			}
+			else if (text == "!tankform")
+			{
+				local key = ::L4BFormations._GetMapPresetKey();
+				if (key == null || !("tank" in ::L4BFormations.Presets[key]))
+				{
+					ClientPrint(player, 3, "[L4BFormations] No tank-spread preset found for this map.");
+					return;
+				}
+				::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].tank, true);
+				ClientPrint(player, 3, "[L4BFormations] Drew tank-spread slots for '" + key + "' (20s).");
+			}
+			else if (text == "!pos" || text == "!form_pos")
+			{
+				local snapped = ::L4BFormations.SnapToNav(player.GetOrigin());
+				local vecStr = format("Vector(%.2f, %.2f, %.2f),", snapped.x, snapped.y, snapped.z);
+				ClientPrint(player, 3, "[L4BFormations] " + vecStr);
+				printl("[L4BFormations] " + vecStr);
+			}
+			else if (text == "!reform")
+			{
+				local key = ::L4BFormations._GetMapPresetKey();
+				if (key == null)
+				{
+					ClientPrint(player, 3, "[L4BFormations] No preset found for this map.");
+					return;
+				}
+				::Left4Bots.Automation.DoHoldFormation(key);
+				ClientPrint(player, 3, "[L4BFormations] Re-entering formation '" + key + "'.");
+			}
+		}
+	};
+
+	__CollectEventCallbacks(::L4BFormations.Events, "OnGameEvent_", "GameEventCallbacks", RegisterScriptGameEventListener);
+}
