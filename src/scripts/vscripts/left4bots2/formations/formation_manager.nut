@@ -55,6 +55,7 @@ if (!("CurrentPreset" in ::L4BFormations))
 	_holdSlots = null;
 	_tankSlots = null;
 	_botSlotMap = null;
+	_ammoReplenishBots = null;
 	_tankMode = false;
 	_startTime = 0.0;
 	_holdTime = 0.0;
@@ -83,6 +84,7 @@ if (!("CurrentPreset" in ::L4BFormations))
 		}
 
 		_botSlotMap = {};
+		_ammoReplenishBots = {};
 		_tankMode = false;
 		_startTime = Time();
 		_holdTime = holdTime;
@@ -112,9 +114,152 @@ if (!("CurrentPreset" in ::L4BFormations))
 				if (scope != null && "BotCancelOrders" in scope)
 				{
 					scope.BotCancelOrders("wait");
+					if (bot.GetPlayerUserId() in _ammoReplenishBots)
+					{
+						scope.BotCancelOrders("use");
+					}
 				}
 			}
 		}
+		_ammoReplenishBots.clear();
+	}
+
+	function _BotNeedsAmmo(bot)
+	{
+		try
+		{
+			local pri = ::Left4Utils.GetInventoryItemInSlot(bot, INV_SLOT_PRIMARY);
+			if (pri == null || !pri.IsValid())
+			{
+				return false;
+			}
+			return ::Left4Utils.GetAmmoPercent(pri) < _l4b.Settings.pickups_wep_ammo_replenish;
+		}
+		catch (e)
+		{
+			return false;
+		}
+	}
+
+	function _IsCalmForAmmo(bot)
+	{
+		if (_l4b.Tanks.len() > 0)
+		{
+			return false;
+		}
+		if (bot.IsIncapacitated() || bot.IsIT() || bot.IsInCombat())
+		{
+			return false;
+		}
+
+		local pos = bot.GetOrigin();
+		if (_l4b.HasVisibleSpecialInfectedWithin(bot, pos, 700))
+		{
+			return false;
+		}
+		if (_l4b.HasWitchesWithin(pos, 350, 100))
+		{
+			return false;
+		}
+		if (Entities.FindByClassnameNearest("infected", pos, 450.0) != null)
+		{
+			return false;
+		}
+		return true;
+	}
+
+	function _CalcNavPathDistance(botPos, targetPos, startArea, endArea)
+	{
+		if (startArea == null || endArea == null)
+		{
+			return -1.0;
+		}
+		if (startArea == endArea)
+		{
+			return (botPos - targetPos).Length();
+		}
+
+		local path = [];
+		try
+		{
+			if (!::Left4Utils.GetNavAreasFromBuildPath(startArea, endArea, targetPos, 4000.0, 2, false, path))
+			{
+				return -1.0;
+			}
+		}
+		catch (e)
+		{
+			return -1.0;
+		}
+
+		if (path.len() == 0)
+		{
+			return -1.0;
+		}
+
+		local totalDist = (targetPos - path[0].GetCenter()).Length();
+		for (local i = 0; i < path.len() - 1; i++)
+		{
+			totalDist += (path[i].GetCenter() - path[i + 1].GetCenter()).Length();
+		}
+		totalDist += (botPos - path[path.len() - 1].GetCenter()).Length();
+		return totalDist;
+	}
+
+	function _FindNearestAmmoPack(bot)
+	{
+		local botPos = bot.GetOrigin();
+		local startArea = null;
+		try
+		{
+			startArea = NavMesh.GetNearestNavArea(botPos, 220.0, false, true);
+		}
+		catch (e)
+		{
+		}
+
+		local bestAmmo = null;
+		local bestNavDist = -1.0;
+		local fallbackAmmo = null;
+		local fallbackDistSq = 0.0;
+
+		local ent = null;
+		while ((ent = Entities.FindByClassnameWithin(ent, "weapon_ammo_spawn", botPos, 3000.0)) != null)
+		{
+			if (!ent.IsValid())
+			{
+				continue;
+			}
+
+			local ammoPos = ent.GetOrigin();
+			local distSq = (botPos - ammoPos).LengthSqr();
+			if (fallbackAmmo == null || distSq < fallbackDistSq)
+			{
+				fallbackAmmo = ent;
+				fallbackDistSq = distSq;
+			}
+
+			if (startArea != null)
+			{
+				local endArea = null;
+				try
+				{
+					endArea = NavMesh.GetNearestNavArea(ammoPos, 220.0, false, true);
+				}
+				catch (e)
+				{
+				}
+
+				local navDist = _CalcNavPathDistance(botPos, ammoPos, startArea, endArea);
+				if (navDist >= 0.0 && (bestNavDist < 0.0 || navDist < bestNavDist))
+				{
+					bestNavDist = navDist;
+					bestAmmo = ent;
+				}
+			}
+		}
+
+		return (bestAmmo != null) ? bestAmmo : fallbackAmmo;
 	}
 
 	function Think()
@@ -209,13 +354,41 @@ if (!("CurrentPreset" in ::L4BFormations))
 			}
 		}
 
-		// Issue wait orders for each assigned bot
+		// Issue ammo replenish during calm windows, otherwise hold formation slot
 		foreach (bot in bots)
 		{
 			local uid = bot.GetPlayerUserId();
 			if (!(uid in _botSlotMap))
 			{
 				continue;
+			}
+
+			if (uid in _ammoReplenishBots)
+			{
+				if (!_IsCalmForAmmo(bot) || !_BotNeedsAmmo(bot) || !_l4b.BotHasOrder(bot, "use"))
+				{
+					local scope = bot.GetScriptScope();
+					if (scope != null && "BotCancelOrders" in scope)
+					{
+						scope.BotCancelOrders("use");
+					}
+					delete _ammoReplenishBots[uid];
+				}
+				else
+				{
+					continue;
+				}
+			}
+			else if (_IsCalmForAmmo(bot) && _BotNeedsAmmo(bot))
+			{
+				local ammo = _FindNearestAmmoPack(bot);
+				if (ammo != null && ammo.IsValid())
+				{
+					bot.GetScriptScope().BotCancelOrders("wait");
+					_l4b.BotOrderAdd(bot, "use", null, ammo, ammo.GetOrigin(), null, 0.0, true);
+					_ammoReplenishBots[uid] <- true;
+					continue;
+				}
 			}
 
 			local pos = activeSlots[_botSlotMap[uid]];

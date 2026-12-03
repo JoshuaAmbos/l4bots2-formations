@@ -42,5 +42,36 @@ if (!("L4BFormations" in getroottable()))
 			Vector(6480, 8520, 5920),
 			Vector(6580, 8420, 5920)
 		]
+	},
+
+	c2m5_concert =
+	{
+		hold =
+		[
+			// Slots 0..3: Core 4-survivor squad (upper bleachers right)
+			Vector(-1862.50, 2475.00, 304.46),
+			Vector(-1937.50, 2462.50, 195.03),
+			Vector(-1950.00, 2362.50, 83.82),
+			Vector(-1862.50, 2362.50, 83.66),
+
+			// Slots 4..7: Extended 8-survivor perimeter (upper bleachers left)
+			Vector(-2737.50, 2475.00, 195.03),
+			Vector(-2825.00, 2350.00, 83.85),
+			Vector(-2762.50, 2350.00, 83.96),
+			Vector(-2737.50, 2475.00, 195.03)
+		],
+
+		tank =
+		[
+			// Wide stadium-floor kiting spread around (-2118, 2938, -256)
+			Vector(-2520, 2720, -256),
+			Vector(-2520, 3020, -256),
+			Vector(-2320, 2860, -256),
+			Vector(-2120, 2680, -256),
+			Vector(-2120, 3060, -256),
+			Vector(-1920, 2760, -256),
+			Vector(-1920, 2980, -256),
+			Vector(-1760, 2860, -256)
+		]
 	}
 };

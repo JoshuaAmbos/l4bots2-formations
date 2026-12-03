@@ -1,6 +1,6 @@
 # Left 4 Bots 2 - Finale Formations
 
-A standalone Left 4 Dead 2 VScript addon extending **Left 4 Bots 2** with dynamic 4-survivor and 8-survivor finale holdout formations and Tank-kiting spreads, starting with **No Mercy Finale (`c8m5_rooftop`)**.
+A standalone Left 4 Dead 2 VScript addon extending **Left 4 Bots 2** with dynamic 4-survivor and 8-survivor finale holdout formations, Tank-kiting spreads, and calm-window ammo replenishment for **No Mercy Finale (`c8m5_rooftop`)** and **Dark Carnival Concert Finale (`c2m5_concert`)**.
 
 ## Requirements
 
@@ -22,6 +22,15 @@ This packs `src/` in deterministic sorted order into:
 2. `~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/Left 4 Dead 2/left4dead2/addons/l4b2_finale_formations.vpk`
 
 Left 4 Bots 2 automatically prioritizes `scripts/vscripts/left4bots2/automation/<coop|realism>/<mapname>.nut` ahead of its built-in `l4b_<mapname>.nut` scripts, so no Workshop VPKs are modified.
+
+## Features
+
+- **4- & 8-Survivor Scaling:** Uses Slots `0..3` when survivor count `<= 4` and expands to Slots `0..7` when `> 4`.
+- **Dynamic Tank Spreads:** Automatically switches bots to wide `tank` kiting positions when a Tank is active and reforms on `hold` once all Tanks are dead.
+- **Calm-Window Ammo Replenishment:** During calm lulls (no Tanks, not in combat, no nearby Special Infected, commons, or Witches), bots below `pickups_wep_ammo_replenish` (`80%`) walk to the nearest `weapon_ammo_spawn` ranked by walkable NavMesh path distance (`Left4Utils.GetNavAreasFromBuildPath`), then return to their formation slot (or immediately cancel if combat resumes).
+- **Supported Finales:**
+  - `c8m5_rooftop` (No Mercy Finale)
+  - `c2m5_concert` (Dark Carnival Concert Finale)
 
 ## In-Game Chat Commands
 
