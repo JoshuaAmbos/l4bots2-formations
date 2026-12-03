@@ -36,20 +36,3 @@ Left 4 Bots 2 automatically prioritizes `scripts/vscripts/left4bots2/automation/
 2. Add a new entry under `::L4BFormations.Presets["<mapname>"]` in `src/scripts/vscripts/left4bots2/formations/formation_presets.nut` with `hold` (8 vectors: `0..3` core, `4..7` extended) and `tank` (8 wide-spread vectors).
 3. Create `src/scripts/vscripts/left4bots2/automation/coop/<mapname>.nut` and an identical copy at `src/scripts/vscripts/left4bots2/automation/realism/<mapname>.nut` that include `left4bots2/formations/formation_manager` and call `::Left4Bots.Automation.DoHoldFormation("<mapname>")` at the finale holdout trigger.
 4. Run `python3 build.py` to rebuild and install the VPK.
-
-## Survivor Cast Sync (`tools/sync_survivor_set.py` / `l4d2-cast`)
-
-If you use `left4dead2_l4d2survivors` in `left4dead2/gameinfo.txt` to override L4D1 campaign survivor sets, disabling **Spawn L4D2 Survivors** (`1319008172.vpk`) in the in-game Add-ons menu (`addonlist.txt`) won't automatically unmount `gameinfo.txt` on its own.
-
-Use `tools/sync_survivor_set.py` (or the global `l4d2-cast` command in `~/.local/bin/l4d2-cast`) to keep `gameinfo.txt` in sync:
-
-- `l4d2-cast --status` — Show detected L4D2 path, `addonlist.txt` status (`1319008172.vpk` / `2634208272.vpk`), and `gameinfo.txt` mount state.
-- `l4d2-cast --auto` *(default)* — Sync `left4dead2_l4d2survivors` in `gameinfo.txt` to match `1319008172.vpk` in `addonlist.txt`.
-- `l4d2-cast --l4d1` — Comment out `left4dead2_l4d2survivors` to restore the vanilla L4D1 cast (Bill, Zoey, Francis, Louis).
-- `l4d2-cast --l4d2` — Enable `left4dead2_l4d2survivors` in `gameinfo.txt` for the L4D2 cast on L4D1 campaigns.
-
-To sync automatically on every launch, set your Steam Launch Options for Left 4 Dead 2 to:
-
-```text
-python3 /home/joshuuu/l4b2_formations_dev/tools/sync_survivor_set.py --auto && %command%
-```

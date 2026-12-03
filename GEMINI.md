@@ -8,8 +8,6 @@ l4b2_formations_dev/
 ├── GEMINI.md
 ├── README.md
 ├── build.py
-├── tools/
-│   └── sync_survivor_set.py
 └── src/
     ├── addoninfo.txt
     └── scripts/
@@ -49,8 +47,3 @@ Each map entry in `::L4BFormations.Presets` defines:
 - **Always run `python3 build.py` after every `.nut` or `addoninfo.txt` edit.**
 - `build.py` packs `src/` into a VPK v1 archive at `./dist/l4b2_finale_formations.vpk` and installs a copy directly into Steam's `left4dead2/addons/l4b2_finale_formations.vpk`.
 - Never modify Workshop VPKs (`addons/workshop/2634208272.vpk` or `3022416274.vpk`).
-
-## Survivor Cast Sync Tooling
-
-- `tools/sync_survivor_set.py` (symlinked at `~/.local/bin/l4d2-cast`) idempotently toggles `Game\t\t\t\tleft4dead2_l4d2survivors` in `left4dead2/gameinfo.txt` (creating `gameinfo.txt.bak` once) based on `1319008172.vpk` in `left4dead2/addonlist.txt` (`--auto`, `--l4d1`, `--l4d2`, `--status`).
-- Works from both the Ubuntu host terminal and inside Steam's Flatpak sandbox.
