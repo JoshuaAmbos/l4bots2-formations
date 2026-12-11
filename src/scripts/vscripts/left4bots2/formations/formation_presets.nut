@@ -82,11 +82,11 @@ local c3m4TankSpread =
 			Vector(6137.50, 7937.50, 6084.03),
 			Vector(5968.50, 8318.50, 6084.03),
 
-			// Slots 4..7: Extended 8-survivor perimeter on main roof below radio shack
-			Vector(6040, 8460, 5920),
-			Vector(6040, 8300, 5920),
-			Vector(6165, 8530, 5920),
-			Vector(6165, 8240, 5920)
+			// Slots 4..7: Extended 8-survivor high-ground positions (in-game !pos)
+			Vector(6500.00, 8262.50, 6125.14),
+			Vector(6000.00, 9350.00, 6084.03),
+			Vector(6328.71, 8256.65, 6072.03),
+			Vector(5781.00, 8381.00, 6084.03)
 		],
 
 		tank =
