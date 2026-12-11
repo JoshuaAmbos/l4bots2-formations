@@ -11,6 +11,48 @@ if (!("L4BFormations" in getroottable()))
 	::L4BFormations <- {};
 }
 
+// Extended 8-survivor positions for c14m2_lighthouse: 2 on house roof + 2 on lighthouse gallery
+local c14m2ExtendedRoofAndLighthouse =
+[
+	// House roof (2 well-spaced opposite diagonals, off ladders)
+	Vector(-4150.00, 3762.50, 1083.60),
+	Vector(-4475.00, 4062.50, 1104.90),
+
+	// Lighthouse outer gallery z=1264 (2 opposite corners: SE yard + North beach/generator)
+	Vector(-4392.50, 3530.00, 1264.00),
+	Vector(-4590.00, 3885.00, 1264.00)
+];
+
+local buildC14M2Hold = function(coreSlots)
+{
+	local hold = [];
+	foreach (v in coreSlots)
+	{
+		hold.append(v);
+	}
+	foreach (v in c14m2ExtendedRoofAndLighthouse)
+	{
+		hold.append(v);
+	}
+	return hold;
+};
+
+// Shared wide courtyard Tank-kiting ring for Last Stand Finale (c14m2_lighthouse)
+local c14m2TankSpread =
+[
+	// Slots 0..3: Open cliffside yard & raised deck corners
+	Vector(-4200.00, 3550.00, 872.20),
+	Vector(-3987.50, 3425.00, 874.40),
+	Vector(-4225.00, 3912.50, 888.00),
+	Vector(-3850.00, 3900.00, 704.00),
+
+	// Slots 4..7: Extended perimeter across south cliff & north courtyard
+	Vector(-4437.50, 3375.00, 873.30),
+	Vector(-4500.00, 3787.50, 888.00),
+	Vector(-3825.00, 4350.00, 701.80),
+	Vector(-3487.50, 3862.50, 696.10)
+];
+
 // Shared wide courtyard Tank-kiting ring for Swamp Fever Finale (c3m4_plantation)
 local c3m4TankSpread =
 [
@@ -154,5 +196,79 @@ local c3m4TankSpread =
 		],
 
 		tank = c3m4TankSpread
+	},
+
+	// Last Stand (item_spawn_set1 upper barn/boathouse loft)
+	c14m2_lighthouse =
+	{
+		hold = buildC14M2Hold([
+			// Slots 0..3: High-ground loft defense around ammo/medkits covering yard, generator & cliff
+			Vector(-3825.00, 4062.50, 946.70),
+			Vector(-3912.50, 3812.50, 953.80),
+			Vector(-3875.00, 4175.00, 949.30),
+			Vector(-3737.50, 3975.00, 951.70)
+		]),
+
+		tank = c14m2TankSpread
+	},
+
+	// Last Stand (item_spawn_set2 south-west cliffside yard)
+	c14m2_lighthouse_res2 =
+	{
+		hold = buildC14M2Hold([
+			// Slots 0..3: Interlocking cliffyard & raised-deck overwatch around set2 ammo/medkits
+			Vector(-4200.00, 3550.00, 872.20),
+			Vector(-3987.50, 3425.00, 874.40),
+			Vector(-4437.50, 3375.00, 873.30),
+			Vector(-4225.00, 3912.50, 888.00)
+		]),
+
+		tank = c14m2TankSpread
+	},
+
+	// Last Stand (item_spawn_set3 raised lighthouse terrace)
+	c14m2_lighthouse_res3 =
+	{
+		hold = buildC14M2Hold([
+			// Slots 0..3: Elevated terrace perimeter around set3 ammo overlooking generator & cliffs
+			Vector(-4075.00, 3900.00, 888.00),
+			Vector(-4225.00, 3912.50, 888.00),
+			Vector(-4500.00, 3787.50, 888.00),
+			Vector(-4112.50, 4175.00, 866.10)
+		]),
+
+		tank = c14m2TankSpread
+	},
+
+	// Hard Rain (Burger Tank rooftop)
+	c4m5_milltown_escape =
+	{
+		hold =
+		[
+			// Slots 0..3: Core 4-survivor squad (SE/radio Burger Tank roof)
+			Vector(-5750.00, 7447.50, 292.03),
+			Vector(-5725.00, 7307.50, 292.03),
+			Vector(-5787.50, 7200.00, 292.03),
+			Vector(-6000.00, 7200.00, 292.03),
+
+			// Slots 4..7: Extended 8-survivor perimeter (SW/west & NW Burger Tank roof)
+			Vector(-6187.50, 7187.50, 292.03),
+			Vector(-6287.50, 7262.50, 292.03),
+			Vector(-6125.00, 7675.00, 288.03),
+			Vector(-5962.50, 7562.50, 288.03)
+		],
+
+		tank =
+		[
+			// Wide street & parking-lot Tank-kiting ring around Burger Tank
+			Vector(-6450.00, 7350.00, 96.03),
+			Vector(-6412.50, 7675.00, 95.79),
+			Vector(-6025.00, 7925.00, 96.03),
+			Vector(-5800.00, 7912.50, 98.39),
+			Vector(-5625.00, 7887.50, 105.22),
+			Vector(-5306.25, 7418.75, 99.30),
+			Vector(-5812.50, 6795.00, 96.03),
+			Vector(-6112.50, 6845.00, 96.03)
+		]
 	}
 };

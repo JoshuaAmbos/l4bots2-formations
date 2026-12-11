@@ -1,6 +1,6 @@
 # Left 4 Bots 2 - Finale Formations
 
-A standalone Left 4 Dead 2 VScript addon extending **Left 4 Bots 2** with dynamic 4-survivor and 8-survivor finale holdout formations, Tank-kiting spreads, and calm-window ammo replenishment for **No Mercy Finale (`c8m5_rooftop`)**, **Dark Carnival Concert Finale (`c2m5_concert`)**, and **Swamp Fever Plantation Finale (`c3m4_plantation`)**.
+A standalone Left 4 Dead 2 VScript addon extending **Left 4 Bots 2** with dynamic 4-survivor and 8-survivor finale holdout formations, Tank-kiting spreads, and calm-window ammo replenishment for **No Mercy Finale (`c8m5_rooftop`)**, **Dark Carnival Concert Finale (`c2m5_concert`)**, **Swamp Fever Plantation Finale (`c3m4_plantation`)**, **Hard Rain Finale (`c4m5_milltown_escape`)**, and **The Last Stand Lighthouse Finale (`c14m2_lighthouse`)**.
 
 ## Requirements
 
@@ -34,13 +34,15 @@ Left 4 Bots 2 automatically prioritizes `scripts/vscripts/left4bots2/automation/
   - `c8m5_rooftop` (No Mercy Finale)
   - `c2m5_concert` (Dark Carnival Concert Finale)
   - `c3m4_plantation` (Swamp Fever Plantation Finale — automatically selects `c3m4_plantation_res1`, `c3m4_plantation_res2`, or `c3m4_plantation` based on where `mansion_resources` spawned)
+  - `c4m5_milltown_escape` (Hard Rain Finale — Burger Tank rooftop holdout)
+  - `c14m2_lighthouse` (The Last Stand Lighthouse Finale — automatically selects `c14m2_lighthouse`, `c14m2_lighthouse_res2`, or `c14m2_lighthouse_res3` based on where `item_spawn_set1`/`2`/`3` spawned, pauses holdout for gascan scavenge, and resumes for the final holdout + boat escape)
 
 ## In-Game Chat Commands
 
 - `!form` or `!form_debug` — Renders 3D NavMesh-snapped boxes and slot labels for 20 seconds (green = active 4-player slots, amber = 8-player-only slots).
 - `!tankform` — Prints current Tank-handling mode (Tanks release holdout pins and use vanilla Left 4 Bots 2 kiting/retreat AI, then regroup into holdout slots when the Tank dies).
 - `!pos` or `!form_pos` — Prints your current NavMesh-snapped `Vector(x, y, z),` to both in-game chat and the developer console for authoring new finale presets.
-- `!reform` — Forces bots to clear current slot assignments and re-enter the current map's formation immediately.
+- `!reform` — Clears slot assignments and re-enters formation immediately (during active scavenge phases like `c14m2_lighthouse`, refreshes gascan gathering instead; use `!forceform` to override into holdout or `!scavenge` to resume gathering).
 - `!minigun` (or `!minigun on` / `!minigun off`) — Toggles whether a bot in formation may man a nearby mounted minigun or `.50 cal` (disabled by default; auto-dismounts on Tank, close threats, overheat, or if a human uses it).
 
 ## Adding Additional Finales

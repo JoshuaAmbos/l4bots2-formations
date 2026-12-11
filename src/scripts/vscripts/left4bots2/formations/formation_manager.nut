@@ -1093,6 +1093,38 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 	}
 }
 
+::L4BFormations._GetScavengePourPos <- function()
+{
+	if ("scavengePourPos" in ::Left4Bots.Automation && ::Left4Bots.Automation.scavengePourPos != null)
+	{
+		return ::Left4Bots.Automation.scavengePourPos;
+	}
+	if (Director.GetMapName() == "c14m2_lighthouse")
+	{
+		return Vector(-3855.748535, 4038.760742, 704.031250);
+	}
+	local useTarget = Entities.FindByClassname(null, "point_prop_use_target");
+	if (useTarget != null && useTarget.IsValid())
+	{
+		return ::L4BFormations.SnapToNav(useTarget.GetOrigin());
+	}
+	return null;
+}
+
+::L4BFormations._TriggerReform <- function(prefixMsg)
+{
+	local key = ::L4BFormations._GetMapPresetKey();
+	if (key == null)
+	{
+		Say(null, "[L4BFormations] No preset found for this map.", false);
+		return true;
+	}
+	::Left4Bots.Automation.DoHoldFormation(key);
+	::Left4Bots.Automation.StartTasks(true);
+	Say(null, "[L4BFormations] " + prefixMsg + " '" + key + "'.", false);
+	return true;
+}
+
 ::L4BFormations._DispatchChatCommand <- function(player, rawText)
 {
 	if (player == null || !player.IsValid() || rawText == null)
@@ -1129,15 +1161,44 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 	}
 	else if (text == "!reform")
 	{
-		local key = ::L4BFormations._GetMapPresetKey();
-		if (key == null)
+		if (("scavengeActive" in ::Left4Bots.Automation && ::Left4Bots.Automation.scavengeActive) || ::Left4Bots.Automation.TaskExists("bots", "Scavenge"))
 		{
-			Say(null, "[L4BFormations] No preset found for this map.", false);
+			local pourPos = ::L4BFormations._GetScavengePourPos();
+			if (pourPos != null)
+			{
+				::Left4Bots.Automation.DoScavenge(pourPos);
+				::Left4Bots.Automation.StartTasks(true);
+			}
+			Say(null, "[L4BFormations] Scavenge phase is active; keeping bots on gascans (use !forceform to override).", false);
 			return true;
 		}
-		::Left4Bots.Automation.DoHoldFormation(key);
-		::Left4Bots.Automation.StartTasks(true);
-		Say(null, "[L4BFormations] Re-entering formation '" + key + "'.", false);
+		return ::L4BFormations._TriggerReform("Re-entering formation");
+	}
+	else if (text == "!forceform")
+	{
+		return ::L4BFormations._TriggerReform("Forced formation");
+	}
+	else if (text == "!scavenge")
+	{
+		local pourPos = ::L4BFormations._GetScavengePourPos();
+		if (pourPos != null)
+		{
+			if ("scavengeActive" in ::Left4Bots.Automation)
+			{
+				::Left4Bots.Automation.scavengeActive = true;
+			}
+			else
+			{
+				::Left4Bots.Automation.scavengeActive <- true;
+			}
+			::Left4Bots.Automation.DoScavenge(pourPos);
+			::Left4Bots.Automation.StartTasks(true);
+			Say(null, "[L4BFormations] Resumed gascan scavenge.", false);
+		}
+		else
+		{
+			Say(null, "[L4BFormations] No scavenge pour target defined for this map.", false);
+		}
 		return true;
 	}
 	else if (text == "!minigun" || text == "!minigun on" || text == "!minigun off")

@@ -2,3 +2,4 @@ ref/
 dist/
 *.vpk
 __pycache__/
+AGENT_STANDARDS.md
