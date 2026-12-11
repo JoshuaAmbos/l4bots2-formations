@@ -12,6 +12,26 @@ if (!("CurrentPreset" in ::L4BFormations))
 	::L4BFormations.CurrentPreset <- null;
 }
 
+if (!("MapPresetResolvers" in ::L4BFormations))
+{
+	::L4BFormations.MapPresetResolvers <- {};
+}
+
+if (!("MinigunEnabled" in ::L4BFormations))
+{
+	::L4BFormations.MinigunEnabled <- false;
+}
+
+if (!("_ActiveTask" in ::L4BFormations))
+{
+	::L4BFormations._ActiveTask <- null;
+}
+
+if (!("_GunBaseForwards" in ::L4BFormations))
+{
+	::L4BFormations._GunBaseForwards <- {};
+}
+
 ::L4BFormations.SnapToNav <- function(pos)
 {
 	try
@@ -50,16 +70,72 @@ if (!("CurrentPreset" in ::L4BFormations))
 	return (totalSlots < maxCap) ? totalSlots : maxCap;
 }
 
+::L4BFormations.HasSurvivorInRay <- function(bot, rayDir, maxDist, clearanceRadius)
+{
+	if (!("Left4Bots" in getroottable()) || !("Survivors" in ::Left4Bots))
+	{
+		return false;
+	}
+	local eyePos = bot.EyePosition();
+	local radSq = clearanceRadius * clearanceRadius;
+	foreach (surv in ::Left4Bots.Survivors)
+	{
+		if (surv == null || !surv.IsValid() || surv == bot || surv.IsDead() || surv.IsDying())
+		{
+			continue;
+		}
+		local toSurv = surv.GetCenter() - eyePos;
+		local proj = toSurv.Dot(rayDir);
+		if (proj > 0.0 && proj < maxDist)
+		{
+			local perpSq = toSurv.LengthSqr() - (proj * proj);
+			if (perpSq < radSq)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+::L4BFormations.IsEntityEnabled <- function(entName)
+{
+	local ent = Entities.FindByName(null, entName);
+	if (ent == null || !ent.IsValid())
+	{
+		return false;
+	}
+	if (NetProps.HasProp(ent, "m_bDisabled") && NetProps.GetPropInt(ent, "m_bDisabled") != 0)
+	{
+		return false;
+	}
+	return true;
+}
+
+::L4BFormations.HasClearTankTrace <- function(startPos, endPos, ignoreEnt, tank, mask)
+{
+	local tr = { start = startPos, end = endPos, ignore = ignoreEnt, mask = mask };
+	TraceLine(tr);
+	return tr.fraction >= 0.88 || ("enthit" in tr && tr.enthit == tank);
+}
+
 ::Left4Bots.Automation.HoldFormation <- class extends ::Left4Bots.Automation.Task
 {
 	_holdSlots = null;
-	_tankSlots = null;
 	_botSlotMap = null;
 	_ammoReplenishBots = null;
 	_tankMode = false;
 	_startTime = 0.0;
 	_holdTime = 0.0;
 	_canPause = true;
+	_gunnerBot = null;
+	_gunnerGun = null;
+	_gunnerStandPos = null;
+	_lastMountAttempt = 0.0;
+	_gunCooling = false;
+	_gunBurstStart = 0.0;
+	_gunCooldownUntil = 0.0;
+	_minigunTimerActive = false;
 
 	constructor(holdSlots, tankSlots = null, holdTime = 0.0, canPause = true)
 	{
@@ -74,21 +150,20 @@ if (!("CurrentPreset" in ::L4BFormations))
 			}
 		}
 
-		_tankSlots = [];
-		if (tankSlots != null)
-		{
-			foreach (pos in tankSlots)
-			{
-				_tankSlots.append(::L4BFormations.SnapToNav(pos));
-			}
-		}
-
 		_botSlotMap = {};
 		_ammoReplenishBots = {};
 		_tankMode = false;
 		_startTime = Time();
 		_holdTime = holdTime;
 		_canPause = canPause;
+		_gunnerBot = null;
+		_gunnerGun = null;
+		_gunnerStandPos = null;
+		_lastMountAttempt = 0.0;
+		_gunCooling = false;
+		_gunBurstStart = 0.0;
+		_gunCooldownUntil = 0.0;
+		_minigunTimerActive = false;
 	}
 
 	function _GetValidBots()
@@ -262,6 +337,447 @@ if (!("CurrentPreset" in ::L4BFormations))
 		return (bestAmmo != null) ? bestAmmo : fallbackAmmo;
 	}
 
+	function _IsBotMounted(bot)
+	{
+		return (bot != null && bot.IsValid() && NetProps.GetPropInt(bot, "m_usingMountedWeapon") > 0);
+	}
+
+	function _SetGunnerFire(bot, firing)
+	{
+		if (bot == null || !bot.IsValid())
+		{
+			return;
+		}
+		local scope = bot.GetScriptScope();
+		if (scope != null && "AttackButtonForced" in scope)
+		{
+			scope.AttackButtonForced = firing;
+		}
+		if (firing)
+		{
+			::Left4Utils.PlayerForceButton(bot, BUTTON_ATTACK);
+		}
+		else
+		{
+			::Left4Utils.PlayerUnForceButton(bot, BUTTON_ATTACK);
+		}
+	}
+
+	function _StartMinigunTimer()
+	{
+		if (_minigunTimerActive)
+		{
+			return;
+		}
+		_minigunTimerActive = true;
+		local task = this;
+		::Left4Timers.AddTimer("L4BFormations_Minigun", 0.05, @(params) params.task._UpdateMinigunThink(), { task = task }, true);
+	}
+
+	function _StopMinigunTimer()
+	{
+		if (!_minigunTimerActive)
+		{
+			return;
+		}
+		_minigunTimerActive = false;
+		::Left4Timers.RemoveTimer("L4BFormations_Minigun");
+	}
+
+	function _DismountMinigun()
+	{
+		_StopMinigunTimer();
+
+		if (_gunnerBot != null && _gunnerBot.IsValid())
+		{
+			_SetGunnerFire(_gunnerBot, false);
+			local scope = _gunnerBot.GetScriptScope();
+			if (scope != null)
+			{
+				if ("BotUnSetAim" in scope)
+				{
+					scope.BotUnSetAim();
+				}
+				if ("BotCancelOrders" in scope)
+				{
+					scope.BotCancelOrders("wait");
+					scope.BotCancelOrders("use");
+				}
+			}
+			if (_IsBotMounted(_gunnerBot))
+			{
+				_l4b.PlayerPressButton(_gunnerBot, BUTTON_USE);
+			}
+		}
+
+		_gunnerBot = null;
+		_gunnerGun = null;
+		_gunnerStandPos = null;
+		_gunCooling = false;
+		_gunBurstStart = 0.0;
+		_gunCooldownUntil = 0.0;
+	}
+
+	function _GetGunBaseForward(gun)
+	{
+		local idx = gun.GetEntityIndex();
+		if (!(idx in ::L4BFormations._GunBaseForwards))
+		{
+			::L4BFormations._GunBaseForwards[idx] <- gun.GetAngles().Forward();
+		}
+		return ::L4BFormations._GunBaseForwards[idx];
+	}
+
+	function _IsHumanNearGun(gun, standPos)
+	{
+		local gunPos = gun.GetOrigin();
+		foreach (surv in _l4b.Survivors)
+		{
+			if (surv == null || !surv.IsValid() || IsPlayerABot(surv) || surv.IsDead() || surv.IsDying())
+			{
+				continue;
+			}
+			if (NetProps.GetPropInt(surv, "m_usingMountedWeapon") > 0 && (surv.GetOrigin() - gunPos).LengthSqr() < (95.0 * 95.0))
+			{
+				return true;
+			}
+			if (standPos != null && (surv.GetOrigin() - standPos).LengthSqr() < (65.0 * 65.0))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function _HasSpecialWithin(pos, radius)
+	{
+		local radSq = radius * radius;
+		local ent = null;
+		while ((ent = Entities.FindByClassname(ent, "player")) != null)
+		{
+			if (!ent.IsValid() || NetProps.GetPropInt(ent, "m_iTeamNum") != 3 || NetProps.GetPropInt(ent, "m_lifeState") != 0)
+			{
+				continue;
+			}
+			if (ent.IsGhost())
+			{
+				continue;
+			}
+			if ((ent.GetOrigin() - pos).LengthSqr() <= radSq)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function _IsSafeForMinigun(bot, gun, standPos)
+	{
+		if (!::L4BFormations.MinigunEnabled || _tankMode)
+		{
+			return false;
+		}
+		if (bot == null || !bot.IsValid() || bot.IsDead() || bot.IsDying() || bot.IsIncapacitated() || bot.IsIT())
+		{
+			return false;
+		}
+		if (gun == null || !gun.IsValid())
+		{
+			return false;
+		}
+		if (_IsHumanNearGun(gun, standPos))
+		{
+			return false;
+		}
+
+		local botPos = bot.GetOrigin();
+		if (Entities.FindByClassnameWithin(null, "infected", botPos, 145.0) != null)
+		{
+			return false;
+		}
+		if (_HasSpecialWithin(botPos, 220.0))
+		{
+			return false;
+		}
+		return true;
+	}
+
+	function _FindFormationMountedGun(activeSlots, slotLimit)
+	{
+		local bestGun = null;
+		local bestStandPos = null;
+		local bestDistSq = 650.0 * 650.0;
+		local classes = ["prop_minigun", "prop_minigun_l4d1", "prop_mounted_machine_gun"];
+
+		foreach (cls in classes)
+		{
+			local ent = null;
+			while ((ent = Entities.FindByClassname(ent, cls)) != null)
+			{
+				if (!ent.IsValid())
+				{
+					continue;
+				}
+				local baseFwd = _GetGunBaseForward(ent);
+				local standPos = ::L4BFormations.SnapToNav(ent.GetOrigin() - (baseFwd * 48.0));
+				if (_IsHumanNearGun(ent, standPos))
+				{
+					continue;
+				}
+
+				for (local i = 0; i < slotLimit; i++)
+				{
+					local dSq = (activeSlots[i] - standPos).LengthSqr();
+					if (dSq < bestDistSq)
+					{
+						bestDistSq = dSq;
+						bestGun = ent;
+						bestStandPos = standPos;
+					}
+				}
+			}
+		}
+
+		if (bestGun == null)
+		{
+			return null;
+		}
+		return { gun = bestGun, standPos = bestStandPos };
+	}
+
+	function _CheckGunOverheat(gun)
+	{
+		local now = Time();
+		if (NetProps.HasProp(gun, "m_overheated") && NetProps.GetPropInt(gun, "m_overheated") > 0)
+		{
+			_gunCooling = true;
+			_gunCooldownUntil = now + 1.5;
+			return true;
+		}
+		if (NetProps.HasProp(gun, "m_heat"))
+		{
+			local heat = NetProps.GetPropFloat(gun, "m_heat");
+			if (heat >= 0.85)
+			{
+				_gunCooling = true;
+			}
+			else if (_gunCooling && heat <= 0.40)
+			{
+				_gunCooling = false;
+			}
+			return _gunCooling;
+		}
+
+		// Fallback burst cycle if netprops aren't exposed
+		if (_gunCooling)
+		{
+			if (now >= _gunCooldownUntil)
+			{
+				_gunCooling = false;
+				_gunBurstStart = 0.0;
+			}
+			return _gunCooling;
+		}
+		if (_gunBurstStart > 0.0 && (now - _gunBurstStart) >= 4.5)
+		{
+			_gunCooling = true;
+			_gunCooldownUntil = now + 1.2;
+			return true;
+		}
+		return false;
+	}
+
+	function _HasSurvivorInFiringLine(bot, aimDir, targetDist)
+	{
+		return ::L4BFormations.HasSurvivorInRay(bot, aimDir, targetDist + 60.0, 52.0);
+	}
+
+	function _IssueFormationWait(bot, pos, canPause)
+	{
+		local scope = bot.GetScriptScope();
+		if (scope != null && "BotCancelOrders" in scope)
+		{
+			scope.BotCancelOrders("wait");
+		}
+		local prevWaitRadius = _l4b.Settings.move_end_radius_wait;
+		_l4b.Settings.move_end_radius_wait = 28;
+		try
+		{
+			_l4b.BotOrderAdd(bot, "wait", null, null, pos, null, 0.0, canPause);
+		}
+		catch (e)
+		{
+			_l4b.Settings.move_end_radius_wait = prevWaitRadius;
+			throw e;
+		}
+		_l4b.Settings.move_end_radius_wait = prevWaitRadius;
+	}
+
+	function _HasActiveTank()
+	{
+		if (!("Tanks" in _l4b) || _l4b.Tanks.len() == 0)
+		{
+			return false;
+		}
+		foreach (tank in _l4b.Tanks)
+		{
+			if (tank != null && tank.IsValid() && NetProps.GetPropInt(tank, "m_lifeState") == 0 && !tank.IsDead() && !tank.IsDying() && !tank.IsIncapacitated())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function _SteerGunnerAim(bot, aimPos)
+	{
+		local scope = bot.GetScriptScope();
+		if (scope != null && "BotSetAim" in scope && "AI_AIM_TYPE" in getroottable())
+		{
+			scope.BotSetAim(AI_AIM_TYPE.Order, aimPos, 0.25);
+		}
+		else
+		{
+			::Left4Utils.BotLookAt(bot, aimPos);
+		}
+	}
+
+	function _IsCandidateInGunCone(bot, ent, eyePos, gunFwd, maxDist)
+	{
+		local hitPos = _l4b.GetHitPos(ent, false);
+		local delta = hitPos - eyePos;
+		local dist = delta.Length();
+		if (dist < 110.0 || dist > maxDist)
+		{
+			return null;
+		}
+		local dir = delta * (1.0 / dist);
+		if (gunFwd.Dot(dir) < 0.50 || dir.z < -0.65 || dir.z > 0.65)
+		{
+			return null;
+		}
+		if (!::Left4Utils.CanTraceToEntPos(bot, ent, hitPos, _l4b.Settings.tracemask_others))
+		{
+			return null;
+		}
+		return { pos = hitPos, dist = dist };
+	}
+
+	function _FindMinigunTarget(bot, gun)
+	{
+		local eyePos = bot.EyePosition();
+		local gunFwd = _GetGunBaseForward(gun);
+		local bestPos = null;
+		local bestScore = 1000000.0;
+
+		// Priority 1: Visible Special Infected in firing cone
+		local si = null;
+		while ((si = Entities.FindByClassname(si, "player")) != null)
+		{
+			if (!si.IsValid() || NetProps.GetPropInt(si, "m_iTeamNum") != 3 || NetProps.GetPropInt(si, "m_lifeState") != 0 || si.IsGhost())
+			{
+				continue;
+			}
+			local match = _IsCandidateInGunCone(bot, si, eyePos, gunFwd, 2000.0);
+			if (match != null && match.dist < bestScore)
+			{
+				bestScore = match.dist;
+				bestPos = match.pos;
+			}
+		}
+
+		if (bestPos != null)
+		{
+			return bestPos;
+		}
+
+		// Priority 2: Visible common infected in firing cone
+		local ci = null;
+		while ((ci = Entities.FindByClassnameWithin(ci, "infected", gun.GetOrigin(), 1800.0)) != null)
+		{
+			if (!ci.IsValid() || NetProps.GetPropInt(ci, "m_lifeState") != 0)
+			{
+				continue;
+			}
+			local match = _IsCandidateInGunCone(bot, ci, eyePos, gunFwd, 1800.0);
+			if (match != null && match.dist < bestScore)
+			{
+				bestScore = match.dist;
+				bestPos = match.pos;
+			}
+		}
+
+		return bestPos;
+	}
+
+	function _UpdateMinigunThink()
+	{
+		if (!_started || !::L4BFormations.MinigunEnabled)
+		{
+			_DismountMinigun();
+			return;
+		}
+
+		local bot = _gunnerBot;
+		local gun = _gunnerGun;
+		if (bot == null || !bot.IsValid() || gun == null || !gun.IsValid())
+		{
+			_DismountMinigun();
+			return;
+		}
+
+		if (!_IsBotMounted(bot))
+		{
+			_SetGunnerFire(bot, false);
+			local scope = bot.GetScriptScope();
+			if (scope != null && "BotUnSetAim" in scope)
+			{
+				scope.BotUnSetAim();
+			}
+			_StopMinigunTimer();
+			return;
+		}
+
+		if (!_IsSafeForMinigun(bot, gun, _gunnerStandPos))
+		{
+			_DismountMinigun();
+			return;
+		}
+
+		local targetPos = _FindMinigunTarget(bot, gun);
+		if (_CheckGunOverheat(gun) || targetPos == null)
+		{
+			_gunBurstStart = 0.0;
+			_SetGunnerFire(bot, false);
+			_SteerGunnerAim(bot, (targetPos != null) ? targetPos : (gun.GetOrigin() + (_GetGunBaseForward(gun) * 400.0)));
+			return;
+		}
+
+		local aimDelta = targetPos - bot.EyePosition();
+		local targetDist = aimDelta.Length();
+		if (targetDist <= 1.0)
+		{
+			_SetGunnerFire(bot, false);
+			return;
+		}
+
+		local aimDir = aimDelta * (1.0 / targetDist);
+		_SteerGunnerAim(bot, targetPos);
+
+		if (_HasSurvivorInFiringLine(bot, aimDir, targetDist))
+		{
+			_gunBurstStart = 0.0;
+			_SetGunnerFire(bot, false);
+			return;
+		}
+
+		if (_gunBurstStart == 0.0)
+		{
+			_gunBurstStart = Time();
+		}
+		_SetGunnerFire(bot, true);
+	}
+
 	function Think()
 	{
 		if (!_started)
@@ -276,14 +792,25 @@ if (!("CurrentPreset" in ::L4BFormations))
 			return;
 		}
 
-		local hasTank = (_l4b.Tanks.len() > 0 && _tankSlots.len() > 0);
+		local bots = _GetValidBots();
+		local hasTank = _HasActiveTank();
 		if (hasTank != _tankMode)
 		{
 			_tankMode = hasTank;
 			_botSlotMap.clear();
+			if (_tankMode)
+			{
+				_DismountMinigun();
+				_CancelAllBotWaits();
+			}
 		}
 
-		local activeSlots = _tankMode ? _tankSlots : _holdSlots;
+		if (_tankMode)
+		{
+			return;
+		}
+
+		local activeSlots = _holdSlots;
 		if (activeSlots.len() == 0)
 		{
 			return;
@@ -295,7 +822,6 @@ if (!("CurrentPreset" in ::L4BFormations))
 			return;
 		}
 
-		local bots = _GetValidBots();
 		local aliveById = {};
 		foreach (bot in bots)
 		{
@@ -354,12 +880,84 @@ if (!("CurrentPreset" in ::L4BFormations))
 			}
 		}
 
-		// Issue ammo replenish during calm windows, otherwise hold formation slot
+		// Manage optional mounted gun / minigun gunner during holdout
+		if (::L4BFormations.MinigunEnabled)
+		{
+			local foundGun = _FindFormationMountedGun(activeSlots, slotLimit);
+			if (foundGun != null)
+			{
+				_gunnerGun = foundGun.gun;
+				_gunnerStandPos = foundGun.standPos;
+
+				if (_gunnerBot != null && (!(_gunnerBot.GetPlayerUserId() in aliveById) || (_gunnerBot.GetPlayerUserId() in _ammoReplenishBots) || !_IsSafeForMinigun(_gunnerBot, _gunnerGun, _gunnerStandPos)))
+				{
+					_DismountMinigun();
+					_gunnerGun = foundGun.gun;
+					_gunnerStandPos = foundGun.standPos;
+				}
+
+				if (_gunnerBot == null)
+				{
+					local bestGunner = null;
+					local bestDistSq = 0.0;
+					foreach (bot in bots)
+					{
+						local uid = bot.GetPlayerUserId();
+						if ((uid in _ammoReplenishBots) || !_IsSafeForMinigun(bot, _gunnerGun, _gunnerStandPos))
+						{
+							continue;
+						}
+						local dSq = (bot.GetOrigin() - _gunnerStandPos).LengthSqr();
+						if (bestGunner == null || dSq < bestDistSq)
+						{
+							bestGunner = bot;
+							bestDistSq = dSq;
+						}
+					}
+					_gunnerBot = bestGunner;
+				}
+			}
+			else
+			{
+				_DismountMinigun();
+			}
+		}
+		else
+		{
+			_DismountMinigun();
+		}
+
+		// Issue ammo replenish during calm windows, otherwise hold formation slot (or man minigun)
 		foreach (bot in bots)
 		{
 			local uid = bot.GetPlayerUserId();
 			if (!(uid in _botSlotMap))
 			{
+				continue;
+			}
+
+			if (_gunnerBot != null && bot == _gunnerBot && _gunnerGun != null && _gunnerGun.IsValid())
+			{
+				if (_IsBotMounted(bot))
+				{
+					_StartMinigunTimer();
+					continue;
+				}
+
+				if ((bot.GetOrigin() - _gunnerStandPos).Length() <= 60.0)
+				{
+					if ((Time() - _lastMountAttempt) >= 1.0)
+					{
+						_lastMountAttempt = Time();
+						bot.GetScriptScope().BotCancelOrders("wait");
+						::Left4Utils.BotLookAt(bot, _gunnerGun.GetCenter());
+						_l4b.PlayerPressButton(bot, BUTTON_USE, 0.0, _gunnerGun.GetCenter(), 0, 0, false);
+					}
+				}
+				else if (!_l4b.BotHasOrder(bot, "wait", null, _gunnerStandPos))
+				{
+					_IssueFormationWait(bot, _gunnerStandPos, false);
+				}
 				continue;
 			}
 
@@ -394,14 +992,18 @@ if (!("CurrentPreset" in ::L4BFormations))
 			local pos = activeSlots[_botSlotMap[uid]];
 			if (!_l4b.BotHasOrder(bot, "wait", null, pos))
 			{
-				bot.GetScriptScope().BotCancelOrders("wait");
-				_l4b.BotOrderAdd(bot, "wait", null, null, pos, null, 0.0, _canPause);
+				_IssueFormationWait(bot, pos, _canPause);
 			}
 		}
 	}
 
 	function Stop()
 	{
+		_DismountMinigun();
+		if (::L4BFormations._ActiveTask == this)
+		{
+			::L4BFormations._ActiveTask = null;
+		}
 		_CancelAllBotWaits();
 		_botSlotMap.clear();
 		try
@@ -427,7 +1029,9 @@ if (!("CurrentPreset" in ::L4BFormations))
 
 	::L4BFormations.CurrentPreset = presetKey;
 	::Left4Bots.Automation.ResetTasks();
-	return ::Left4Bots.Automation.AddCustomTask(::Left4Bots.Automation.HoldFormation(preset.hold, tankSlots, holdTime, canPause));
+	local task = ::Left4Bots.Automation.HoldFormation(preset.hold, tankSlots, holdTime, canPause);
+	::L4BFormations._ActiveTask = task;
+	return ::Left4Bots.Automation.AddCustomTask(task);
 }
 
 ::L4BFormations._GetMapPresetKey <- function()
@@ -438,6 +1042,15 @@ if (!("CurrentPreset" in ::L4BFormations))
 	}
 
 	local mapName = Director.GetMapName();
+	if (mapName in ::L4BFormations.MapPresetResolvers)
+	{
+		local resolved = ::L4BFormations.MapPresetResolvers[mapName]();
+		if (resolved != null && (resolved in ::L4BFormations.Presets))
+		{
+			return resolved;
+		}
+	}
+
 	if (mapName in ::L4BFormations.Presets)
 	{
 		return mapName;
@@ -503,14 +1116,7 @@ if (!("CurrentPreset" in ::L4BFormations))
 	}
 	else if (text == "!tankform")
 	{
-		local key = ::L4BFormations._GetMapPresetKey();
-		if (key == null || !("tank" in ::L4BFormations.Presets[key]))
-		{
-			Say(null, "[L4BFormations] No tank-spread preset found for this map.", false);
-			return true;
-		}
-		::L4BFormations._DrawFormationSlots(::L4BFormations.Presets[key].tank, true);
-		Say(null, "[L4BFormations] Drew tank-spread slots for '" + key + "' (20s).", false);
+		Say(null, "[L4BFormations] Tanks use vanilla Left 4 Bots 2 AI (free kiting/retreat); holdout resumes when Tanks die.", false);
 		return true;
 	}
 	else if (text == "!pos" || text == "!form_pos")
@@ -532,6 +1138,30 @@ if (!("CurrentPreset" in ::L4BFormations))
 		::Left4Bots.Automation.DoHoldFormation(key);
 		::Left4Bots.Automation.StartTasks(true);
 		Say(null, "[L4BFormations] Re-entering formation '" + key + "'.", false);
+		return true;
+	}
+	else if (text == "!minigun" || text == "!minigun on" || text == "!minigun off")
+	{
+		if (text == "!minigun on")
+		{
+			::L4BFormations.MinigunEnabled = true;
+		}
+		else if (text == "!minigun off")
+		{
+			::L4BFormations.MinigunEnabled = false;
+		}
+		else
+		{
+			::L4BFormations.MinigunEnabled = !::L4BFormations.MinigunEnabled;
+		}
+
+		if (!::L4BFormations.MinigunEnabled && ::L4BFormations._ActiveTask != null)
+		{
+			::L4BFormations._ActiveTask._DismountMinigun();
+		}
+
+		local stateStr = ::L4BFormations.MinigunEnabled ? "ENABLED" : "DISABLED";
+		Say(null, "[L4BFormations] Bot minigun/turret use " + stateStr + ".", false);
 		return true;
 	}
 
@@ -596,5 +1226,239 @@ if (!("EventsRegistered" in ::L4BFormations))
 			}
 		};
 		Msg("[L4BFormations] Wrapped Left4Bots.Events.OnGameEvent_player_say\n");
+	}
+}
+
+::L4BFormations._IsSafeTankThrow <- function(bot, tank, throwClass)
+{
+	if (bot == null || !bot.IsValid() || bot.IsDead() || bot.IsDying() || bot.IsIncapacitated() || bot.IsIT())
+	{
+		return false;
+	}
+	if (NetProps.GetPropInt(bot, "m_usingMountedWeapon") > 0)
+	{
+		return false;
+	}
+	if (tank == null || (typeof tank) != "instance" || !tank.IsValid() || tank.IsDead() || tank.IsDying() || tank.IsIncapacitated())
+	{
+		return false;
+	}
+
+	local l4b = ::Left4Bots;
+	if (tank.GetHealth() < l4b.Settings.tank_throw_min_health)
+	{
+		return false;
+	}
+
+	if (throwClass == "weapon_molotov")
+	{
+		if (tank.IsOnFire() || NetProps.GetPropInt(tank, "m_nWaterLevel") > 0)
+		{
+			return false;
+		}
+	}
+	else if (throwClass == "weapon_vomitjar")
+	{
+		if (tank.IsIT())
+		{
+			return false;
+		}
+	}
+	else
+	{
+		return false;
+	}
+
+	local botOrg = bot.GetOrigin();
+	local tankOrg = tank.GetOrigin();
+	local dist = (botOrg - tankOrg).Length();
+	local minSelfDist = (throwClass == "weapon_molotov") ? 320.0 : 260.0;
+	local minTeamDist = (throwClass == "weapon_molotov") ? 300.0 : 240.0;
+	if (dist < minSelfDist || dist > 1250.0)
+	{
+		return false;
+	}
+
+	local minTeamDistSq = minTeamDist * minTeamDist;
+	foreach (surv in l4b.Survivors)
+	{
+		if (surv == null || !surv.IsValid() || surv == bot || surv.IsDead() || surv.IsDying())
+		{
+			continue;
+		}
+		if ((surv.GetOrigin() - tankOrg).LengthSqr() < minTeamDistSq)
+		{
+			return false;
+		}
+	}
+
+	// Ensure overhead clearance so high-arc throws don't bounce off ceilings/doorways
+	local eyePos = bot.EyePosition();
+	local mask = l4b.Settings.tracemask_others;
+	local upTrace = { start = eyePos, end = eyePos + Vector(0, 0, 72), ignore = bot, mask = mask };
+	TraceLine(upTrace);
+	if (upTrace.fraction < 0.90)
+	{
+		return false;
+	}
+
+	// Ensure clear forward trajectory without hitting railings, pillars, or teammates
+	local aimTarget = tank.GetCenter() + Vector(0, 0, 24);
+	local fwdStart = eyePos + Vector(0, 0, 12);
+	local fwdDelta = aimTarget - fwdStart;
+	local fwdDist = fwdDelta.Length();
+	if (fwdDist <= 1.0)
+	{
+		return false;
+	}
+
+	if (!::L4BFormations.HasClearTankTrace(fwdStart, aimTarget, bot, tank, mask))
+	{
+		return false;
+	}
+
+	local rayDir = fwdDelta * (1.0 / fwdDist);
+	if (::L4BFormations.HasSurvivorInRay(bot, rayDir, fwdDist + 40.0, 75.0))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+if (!("ThrowHooksInstalled" in ::L4BFormations) && ("Left4Bots" in getroottable()) && ("GetThrowTarget" in ::Left4Bots) && ("ShouldStillThrow" in ::Left4Bots))
+{
+	::L4BFormations.ThrowHooksInstalled <- true;
+	if ("Settings" in ::Left4Bots)
+	{
+		if ("throw_molotov" in ::Left4Bots.Settings)
+		{
+			::Left4Bots.Settings.throw_molotov = 1;
+		}
+		else
+		{
+			::Left4Bots.Settings.throw_molotov <- 1;
+		}
+		if ("throw_vomitjar" in ::Left4Bots.Settings)
+		{
+			::Left4Bots.Settings.throw_vomitjar = 1;
+		}
+		else
+		{
+			::Left4Bots.Settings.throw_vomitjar <- 1;
+		}
+		if ("tank_vomitjar_chance" in ::Left4Bots.Settings)
+		{
+			if (::Left4Bots.Settings.tank_vomitjar_chance < 25)
+			{
+				::Left4Bots.Settings.tank_vomitjar_chance = 25;
+			}
+		}
+		else
+		{
+			::Left4Bots.Settings.tank_vomitjar_chance <- 25;
+		}
+	}
+
+	::L4BFormations._OrigGetThrowTarget <- ::Left4Bots.GetThrowTarget;
+	::L4BFormations._OrigShouldStillThrow <- ::Left4Bots.ShouldStillThrow;
+	::L4BFormations._OrigCancelReviveAndThrowNade <- ("CancelReviveAndThrowNade" in ::Left4Bots) ? ::Left4Bots.CancelReviveAndThrowNade : null;
+
+	::Left4Bots.GetThrowTarget <- function(bot, userid, orig, throwableClass)
+	{
+		if (throwableClass == "weapon_molotov" || throwableClass == "weapon_vomitjar")
+		{
+			if (IsSomeoneElseHolding(userid, throwableClass))
+			{
+				return null;
+			}
+
+			local now = Time();
+			if (throwableClass == "weapon_molotov")
+			{
+				if (!Settings.throw_molotov || (now - LastMolotovTime) < Settings.throw_molotov_interval)
+				{
+					return null;
+				}
+				if (RandomInt(1, 100) > Settings.tank_molotov_chance)
+				{
+					return null;
+				}
+			}
+			else
+			{
+				if (!Settings.throw_vomitjar || (now - LastNadeTime) < Settings.throw_nade_interval)
+				{
+					return null;
+				}
+				if (RandomInt(1, 100) > Settings.tank_vomitjar_chance)
+				{
+					return null;
+				}
+			}
+
+			local minDist = (throwableClass == "weapon_molotov") ? 320 : 260;
+			local nearestTank = GetNearestVisibleTankWithin(bot, orig, minDist, 1250);
+			if (::L4BFormations._IsSafeTankThrow(bot, nearestTank, throwableClass))
+			{
+				return nearestTank;
+			}
+			return null;
+		}
+
+		return ::L4BFormations._OrigGetThrowTarget(bot, userid, orig, throwableClass);
+	};
+
+	::Left4Bots.ShouldStillThrow <- function(bot, userid, orig, throwType, throwTarget, throwClass)
+	{
+		if (throwClass == "weapon_molotov" || throwClass == "weapon_vomitjar")
+		{
+			if (throwType == AI_THROW_TYPE.Manual)
+			{
+				return ::L4BFormations._OrigShouldStillThrow(bot, userid, orig, throwType, throwTarget, throwClass);
+			}
+			if (throwType != AI_THROW_TYPE.Tank)
+			{
+				return false;
+			}
+			if (IsSomeoneElseHolding(userid, throwClass))
+			{
+				return false;
+			}
+
+			local now = Time();
+			if (throwClass == "weapon_molotov" && (!Settings.throw_molotov || (now - LastMolotovTime) < Settings.throw_molotov_interval))
+			{
+				return false;
+			}
+			if (throwClass == "weapon_vomitjar" && (!Settings.throw_vomitjar || (now - LastNadeTime) < Settings.throw_nade_interval))
+			{
+				return false;
+			}
+
+			return ::L4BFormations._IsSafeTankThrow(bot, throwTarget, throwClass);
+		}
+
+		return ::L4BFormations._OrigShouldStillThrow(bot, userid, orig, throwType, throwTarget, throwClass);
+	};
+
+	if (::L4BFormations._OrigCancelReviveAndThrowNade != null)
+	{
+		::Left4Bots.CancelReviveAndThrowNade <- function(bot, subject, pos)
+		{
+			if (bot != null && bot.IsValid())
+			{
+				local item = ::Left4Utils.GetInventoryItemInSlot(bot, INV_SLOT_THROW);
+				if (item != null && item.IsValid())
+				{
+					local cls = item.GetClassname();
+					if (cls == "weapon_molotov" || cls == "weapon_vomitjar")
+					{
+						return;
+					}
+				}
+			}
+			return ::L4BFormations._OrigCancelReviveAndThrowNade(bot, subject, pos);
+		};
 	}
 }

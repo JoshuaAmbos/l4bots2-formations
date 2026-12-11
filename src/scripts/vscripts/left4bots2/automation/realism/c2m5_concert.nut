@@ -15,9 +15,15 @@ IncludeScript("left4bots2/formations/formation_manager");
 	}
 	else if (::Left4Bots.Automation.step == 1)
 	{
-		if (curFlowPercent >= 67)
+		if (curFlowPercent >= 67 && ::L4BFormations.IsEntityEnabled("stage_lights_button") && ::Left4Bots.Automation.DoUse("bot", "stage_lights_button", Vector(-2281.586914, 2082.279541, 128.031250)))
 		{
-			::Left4Bots.Automation.DoUse("bot", "stage_lights_button", Vector(-2281.586914, 2082.279541, 128.031250));
+			::Left4Bots.Automation.step++;
+		}
+	}
+	else if (::Left4Bots.Automation.step == 3)
+	{
+		if (::L4BFormations.IsEntityEnabled("stage_escape_button") && ::Left4Bots.Automation.DoUse("bot", "stage_escape_button", Vector(-1878.096558, 3376.330811, -175.968750)))
+		{
 			::Left4Bots.Automation.step++;
 		}
 	}
@@ -35,7 +41,8 @@ IncludeScript("left4bots2/formations/formation_manager");
 	}
 	else if (concept == "c2m5Button1")
 	{
-		::Left4Bots.Automation.DoUse("bot", "stage_escape_button", Vector(-1878.096558, 3376.330811, -175.968750));
+		::Left4Bots.Automation.ResetTasks();
+		::Left4Bots.Automation.step = 3;
 	}
 	else if (concept == "FinaleTriggered")
 	{

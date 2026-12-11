@@ -11,6 +11,22 @@ if (!("L4BFormations" in getroottable()))
 	::L4BFormations <- {};
 }
 
+// Shared wide courtyard Tank-kiting ring for Swamp Fever Finale (c3m4_plantation)
+local c3m4TankSpread =
+[
+	// Slots 0..3: 4-corner main courtyard diamond (open lawn crossfire)
+	Vector(1112.50, 650.00, 128.03),
+	Vector(2225.00, 600.00, 128.03),
+	Vector(1312.50, 1075.00, 128.03),
+	Vector(1962.50, 1100.00, 128.03),
+
+	// Slots 4..7: Extended 8-survivor outer courtyard kiting ring
+	Vector(887.50, 612.50, 128.03),
+	Vector(1675.00, 1650.00, 128.03),
+	Vector(1662.50, 987.50, 128.03),
+	Vector(2587.50, 862.50, 128.03)
+];
+
 ::L4BFormations.Presets <-
 {
 	// No Mercy
@@ -75,7 +91,68 @@ if (!("L4BFormations" in getroottable()))
 			Vector(-1920, 2980, -256),
 			Vector(-1760, 2860, -256)
 		]
-	}
+	},
 
-	
+	// Swamp Fever (mansion_resources_3 upstairs mansion / default fallback)
+	c3m4_plantation =
+	{
+		hold =
+		[
+			// Slots 0..3: 2nd-floor balcony (.50 cal overlook + wings) & grand-stair hall
+			Vector(1650.00, 475.00, 416.03),
+			Vector(1412.50, 387.50, 416.03),
+			Vector(1900.00, 387.50, 416.03),
+			Vector(2025.00, -50.00, 416.03),
+
+			// Slots 4..7: 1st-floor front porch crossfire + 2nd-floor west wing/rear cover
+			Vector(1412.50, 387.50, 224.03),
+			Vector(1900.00, 387.50, 224.03),
+			Vector(1225.00, 337.50, 416.03),
+			Vector(1362.50, -25.00, 416.03)
+		],
+
+		tank = c3m4TankSpread
+	},
+
+	// Swamp Fever (mansion_resources_1 north courtyard gazebo)
+	c3m4_plantation_res1 =
+	{
+		hold =
+		[
+			// Slots 0..3: Tight gazebo & gate-clearing crossfire around front ammo
+			Vector(1612.50, 1362.50, 128.03),
+			Vector(1675.00, 1187.50, 128.03),
+			Vector(1887.50, 1275.00, 128.03),
+			Vector(1675.00, 1650.00, 128.03),
+
+			// Slots 4..7: Outer gatehouse corners & south lawn screen
+			Vector(1475.00, 1675.00, 128.03),
+			Vector(1912.50, 1675.00, 128.03),
+			Vector(1312.50, 1075.00, 128.03),
+			Vector(1825.00, 1137.50, 128.03)
+		],
+
+		tank = c3m4TankSpread
+	},
+
+	// Swamp Fever (mansion_resources_2 east gazebo & mansion east wing)
+	c3m4_plantation_res2 =
+	{
+		hold =
+		[
+			// Slots 0..3: East gazebo perimeter + elevated east porch overwatch
+			Vector(2612.50, 700.00, 128.21),
+			Vector(2487.50, 575.00, 128.29),
+			Vector(2612.50, 487.50, 128.72),
+			Vector(2587.50, 125.00, 224.03),
+
+			// Slots 4..7: Full east porch line + north-east & center-east lawn screen
+			Vector(2462.50, 125.00, 224.03),
+			Vector(2712.50, 125.00, 224.03),
+			Vector(2587.50, 862.50, 128.03),
+			Vector(2325.00, 725.00, 128.03)
+		],
+
+		tank = c3m4TankSpread
+	}
 };
