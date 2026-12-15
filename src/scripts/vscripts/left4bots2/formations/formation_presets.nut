@@ -11,28 +11,44 @@ if (!("L4BFormations" in getroottable()))
 	::L4BFormations <- {};
 }
 
-// Extended 8-survivor positions for c14m2_lighthouse: 2 on house roof + 2 on lighthouse gallery
-local c14m2ExtendedRoofAndLighthouse =
+// Shared high-ground pairs for Last Stand Finale (c14m2_lighthouse)
+local c14m2RoofCore =
 [
-	// House roof (2 well-spaced opposite diagonals, off ladders)
-	Vector(-4150.00, 3762.50, 1083.60),
-	Vector(-4475.00, 4062.50, 1104.90),
-
-	// Lighthouse outer gallery z=1264 (2 opposite corners: SE yard + North beach/generator)
-	Vector(-4392.50, 3530.00, 1264.00),
-	Vector(-4590.00, 3885.00, 1264.00)
+	// House roof primary opposite diagonals (SE yard/road + NW north beach/cliff, off ladders)
+	Vector(-4150.00, 3762.50, 1083.59),
+	Vector(-4475.00, 4062.50, 1104.88)
 ];
 
-local buildC14M2Hold = function(coreSlots)
+local c14m2RoofExtra =
+[
+	// House roof secondary diagonals (NE directly above Set 3 & gen platform + SW cliffyard/house front)
+	Vector(-4150.00, 3987.50, 1086.96),
+	Vector(-4335.00, 3807.50, 1105.00)
+];
+
+local c14m2GenPlatform =
+[
+	// Platform above generator (North ammo/beach side + South cliff/yard edge, 250u apart)
+	Vector(-3825.00, 4062.50, 946.65),
+	Vector(-3812.50, 3812.50, 953.33)
+];
+
+local c14m2Lighthouse =
+[
+	// Lighthouse: 1 on main outer gallery z=1264 (SE yard/road) + 1 on upper balcony z=1400 (NE roof/beach)
+	Vector(-4392.50, 3530.00, 1264.03),
+	Vector(-4490.00, 3805.00, 1400.03)
+];
+
+local buildC14M2Hold = function(pairA, pairB, pairC, pairD)
 {
 	local hold = [];
-	foreach (v in coreSlots)
+	foreach (pair in [pairA, pairB, pairC, pairD])
 	{
-		hold.append(v);
-	}
-	foreach (v in c14m2ExtendedRoofAndLighthouse)
-	{
-		hold.append(v);
+		foreach (v in pair)
+		{
+			hold.append(v);
+		}
 	}
 	return hold;
 };
@@ -198,44 +214,50 @@ local c3m4TankSpread =
 		tank = c3m4TankSpread
 	},
 
-	// Last Stand (item_spawn_set1 upper barn/boathouse loft)
+	// Last Stand (item_spawn_set1 platform above generator)
+	// 4p: 2 roof + 2 platform above generator (resources)
+	// 8p: 4 roof + 2 platform above generator + 2 lighthouse (main gallery + upper balcony)
 	c14m2_lighthouse =
 	{
-		hold = buildC14M2Hold([
-			// Slots 0..3: High-ground loft defense around ammo/medkits covering yard, generator & cliff
-			Vector(-3825.00, 4062.50, 946.70),
-			Vector(-3912.50, 3812.50, 953.80),
-			Vector(-3875.00, 4175.00, 949.30),
-			Vector(-3737.50, 3975.00, 951.70)
-		]),
+		hold = buildC14M2Hold(
+			c14m2RoofCore,
+			c14m2GenPlatform,
+			c14m2RoofExtra,
+			c14m2Lighthouse
+		),
 
 		tank = c14m2TankSpread
 	},
 
 	// Last Stand (item_spawn_set2 south-west cliffside yard)
+	// 4p: 2 roof + 2 cliffside yard near Set 2 resources (SE + SW cliff edges)
+	// 8p: 2 roof + 2 cliffside yard + 2 platform above generator + 2 lighthouse (main gallery + upper balcony)
 	c14m2_lighthouse_res2 =
 	{
-		hold = buildC14M2Hold([
-			// Slots 0..3: Interlocking cliffyard & raised-deck overwatch around set2 ammo/medkits
-			Vector(-4200.00, 3550.00, 872.20),
-			Vector(-3987.50, 3425.00, 874.40),
-			Vector(-4437.50, 3375.00, 873.30),
-			Vector(-4225.00, 3912.50, 888.00)
-		]),
+		hold = buildC14M2Hold(
+			c14m2RoofCore,
+			[
+				Vector(-3987.50, 3425.00, 874.43),
+				Vector(-4287.50, 3325.00, 875.05)
+			],
+			c14m2GenPlatform,
+			c14m2Lighthouse
+		),
 
 		tank = c14m2TankSpread
 	},
 
-	// Last Stand (item_spawn_set3 raised lighthouse terrace)
+	// Last Stand (item_spawn_set3 house interior -> hold roof directly above resources)
+	// 4p: 4 roof (all 4 high-ground roof quadrants directly above Set 3 resources)
+	// 8p: 4 roof + 2 platform above generator + 2 lighthouse (main gallery + upper balcony)
 	c14m2_lighthouse_res3 =
 	{
-		hold = buildC14M2Hold([
-			// Slots 0..3: Elevated terrace perimeter around set3 ammo overlooking generator & cliffs
-			Vector(-4075.00, 3900.00, 888.00),
-			Vector(-4225.00, 3912.50, 888.00),
-			Vector(-4500.00, 3787.50, 888.00),
-			Vector(-4112.50, 4175.00, 866.10)
-		]),
+		hold = buildC14M2Hold(
+			c14m2RoofCore,
+			c14m2RoofExtra,
+			c14m2GenPlatform,
+			c14m2Lighthouse
+		),
 
 		tank = c14m2TankSpread
 	},
