@@ -123,9 +123,21 @@ IncludeScript("left4bots2/formations/formation_manager");
 			break;
 
 		case 3:
-			if (curFlowPercent >= 90 && ::L4BFormations.IsEntityEnabled("radio") && ::Left4Bots.Automation.DoUse("bots", "radio", Vector(-3865.083984, 3945.311523, 704.031250)))
+			if (curFlowPercent >= 90)
 			{
-				::Left4Bots.Automation.step++;
+				::Left4Bots.Automation.DoRegroupAt(Vector(-3865.083984, 3945.311523, 704.031250), 20);
+				::Left4Bots.Automation.step = 4;
+			}
+			break;
+
+		case 4:
+			if (!::Left4Bots.Automation.TaskExists("bots", "RegroupAt") && ::L4BFormations.IsEntityEnabled("radio"))
+			{
+				local target = ::L4BFormations.GetL4D1BotTarget(Vector(-3865.083984, 3945.311523, 704.031250), "bots");
+				if (::Left4Bots.Automation.DoUse(target, "radio", Vector(-3865.083984, 3945.311523, 704.031250)))
+				{
+					::Left4Bots.Automation.step = 5;
+				}
 			}
 			break;
 	}

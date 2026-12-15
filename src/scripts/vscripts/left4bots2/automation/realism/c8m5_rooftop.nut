@@ -15,16 +15,24 @@ IncludeScript("left4bots2/formations/formation_manager");
 	}
 	else if (::Left4Bots.Automation.step == 1)
 	{
-		if (curFlowPercent >= 90 && ::L4BFormations.IsEntityEnabled("radio_button") && ::Left4Bots.Automation.DoUse("bot", "radio_button", Vector(5813.912109, 8373.925781, 5920.031250)))
+		if (curFlowPercent >= 90 && ::L4BFormations.IsEntityEnabled("radio_button"))
 		{
-			::Left4Bots.Automation.step++;
+			local target = ::L4BFormations.GetL4D1BotTarget(Vector(5813.912109, 8373.925781, 5920.031250));
+			if (::Left4Bots.Automation.DoUse(target, "radio_button", Vector(5813.912109, 8373.925781, 5920.031250)))
+			{
+				::Left4Bots.Automation.step++;
+			}
 		}
 	}
 	else if (::Left4Bots.Automation.step == 3)
 	{
-		if (::L4BFormations.IsEntityEnabled("radio") && ::Left4Bots.Automation.DoUse("bot", "radio", Vector(5813.912109, 8373.925781, 5920.031250)))
+		if (::L4BFormations.IsEntityEnabled("radio"))
 		{
-			::Left4Bots.Automation.step++;
+			local target = ::L4BFormations.GetL4D1BotTarget(Vector(5813.912109, 8373.925781, 5920.031250));
+			if (::Left4Bots.Automation.DoUse(target, "radio", Vector(5813.912109, 8373.925781, 5920.031250)))
+			{
+				::Left4Bots.Automation.step++;
+			}
 		}
 	}
 }

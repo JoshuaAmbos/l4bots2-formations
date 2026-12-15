@@ -357,5 +357,39 @@ local c3m4TankSpread =
 			Vector(-5200.00, 8807.50, -192.00),
 			Vector(-3975.00, 9187.50, -192.00)
 		]
+	},
+
+	// Blood Harvest Finale (c12m5_cornfield)
+	// Farmhouse 1F has radio & button (6799, 1350, 274), ammo (6974, 1303, 273.9), and 4 medkits (6978, 1350, 274.8).
+	// Core 4 hold the farmhouse wraparound 2F porch roofs (360-degree high-ground watch directly above ammo/medkits);
+	// 8-player expands across the remaining farmhouse roofs and across the courtyard onto the Barn Loft (z=387).
+	// Tank ring spreads across open courtyard and surrounding cornfields clear of nav_blocker_apc (7244..7640, 440..736).
+	c12m5_cornfield =
+	{
+		hold =
+		[
+			// Core 4: Farmhouse 2F wraparound porch roofs (SW, E, NE, W)
+			Vector(6497.50, 937.50, 409.20),   // South-West farmhouse roof (courtyard & APC lane)
+			Vector(7187.50, 1175.00, 410.60),  // East farmhouse roof (east road & barn flank)
+			Vector(7075.00, 1437.50, 413.20),  // North-East farmhouse back roof (north cornfield)
+			Vector(6237.50, 1275.00, 411.10),  // West farmhouse roof (west field & approach)
+			// Extended 8: Remaining farmhouse roof corners + Barn Loft crossfire
+			Vector(7062.50, 931.50, 406.10),   // South-East farmhouse roof (APC & courtyard crossfire)
+			Vector(6412.50, 1447.70, 408.30),  // North-West farmhouse back roof (NW cornfield)
+			Vector(7137.50, 162.50, 387.00),   // Barn loft North overlook (courtyard & farmhouse sightline)
+			Vector(7250.00, -175.00, 387.00)   // Barn loft South-East overlook (ladder & south field)
+		],
+		tank =
+		[
+			// Wide 8-point kiting ring around courtyard, barn, and outer cornfields
+			Vector(6975.00, -87.50, 196.70),   // South courtyard outside barn entrance
+			Vector(6050.00, -550.00, 196.70),  // South-West open field
+			Vector(6225.00, 437.50, 207.10),   // West open yard
+			Vector(5975.00, 1475.00, 220.30),  // North-West farmhouse yard
+			Vector(6762.50, 2025.00, 201.30),  // North cornfield clearing
+			Vector(7975.00, 1437.50, 194.60),  // North-East open field
+			Vector(7950.00, 675.00, 197.80),   // East road / open field
+			Vector(7937.50, -500.00, 196.70)   // South-East open field
+		]
 	}
 };

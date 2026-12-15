@@ -194,6 +194,56 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 	return tr.fraction >= 0.88 || ("enthit" in tr && tr.enthit == tank);
 }
 
+// Returns a comma-separated L4D1-only bot target string sorted closest-first to pos
+// when >4 survivors are present, so L4D1 campaign finales play the proper L4D1 voice lines.
+::L4BFormations.GetL4D1BotTarget <- function(pos, fallback = "bot")
+{
+	if (::Left4Bots.Survivors.len() <= 4)
+	{
+		return fallback;
+	}
+
+	local candidates = [];
+	foreach (bot in ::Left4Bots.Bots)
+	{
+		if (bot == null || !bot.IsValid() || bot.IsDead() || bot.IsDying())
+		{
+			continue;
+		}
+
+		local charName = ::Left4Utils.GetCharacterName(bot).tolower();
+		local charIdx = NetProps.GetPropInt(bot, "m_survivorCharacter");
+		if (charIdx < 4 && charName != "bill" && charName != "zoey" && charName != "francis" && charName != "louis")
+		{
+			continue;
+		}
+
+		local resolveName = (::Left4Bots.GetBotByName(charName) == bot) ? charName : bot.GetPlayerName();
+		if (::Left4Bots.GetBotByName(resolveName) != bot)
+		{
+			continue;
+		}
+
+		candidates.append({
+			name = resolveName,
+			distSq = (bot.GetOrigin() - pos).LengthSqr()
+		});
+	}
+
+	if (candidates.len() == 0)
+	{
+		return fallback;
+	}
+
+	candidates.sort(@(a, b) a.distSq <=> b.distSq);
+	local targetStr = candidates[0].name;
+	for (local i = 1; i < candidates.len(); i++)
+	{
+		targetStr += "," + candidates[i].name;
+	}
+	return targetStr;
+}
+
 ::Left4Bots.Automation.HoldFormation <- class extends ::Left4Bots.Automation.Task
 {
 	_holdSlots = null;

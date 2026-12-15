@@ -28,16 +28,32 @@ IncludeScript("left4bots2/formations/formation_manager");
 			break;
 
 		case 1:
-			if (curFlowPercent >= 85 && ::L4BFormations.IsEntityEnabled("radio_fake_button") && ::Left4Bots.Automation.DoUse("bots", "radio_fake_button", Vector(-4997.125000, 9136.904297, -173.958755)))
+			if (curFlowPercent >= 85)
 			{
-				::Left4Bots.Automation.step++;
+				::Left4Bots.Automation.DoRegroupAt(Vector(-4997.125000, 9136.904297, -173.958755), 20);
+				::Left4Bots.Automation.step = 2;
 			}
 			break;
 
-		case 3:
-			if (::L4BFormations.IsEntityEnabled("radio") && ::Left4Bots.Automation.DoUse("bot", "radio", Vector(-4997.125000, 9136.904297, -173.958755)))
+		case 2:
+			if (!::Left4Bots.Automation.TaskExists("bots", "RegroupAt") && ::L4BFormations.IsEntityEnabled("radio_fake_button"))
 			{
-				::Left4Bots.Automation.step++;
+				local target = ::L4BFormations.GetL4D1BotTarget(Vector(-4997.125000, 9136.904297, -173.958755), "bots");
+				if (::Left4Bots.Automation.DoUse(target, "radio_fake_button", Vector(-4997.125000, 9136.904297, -173.958755)))
+				{
+					::Left4Bots.Automation.step = 3;
+				}
+			}
+			break;
+
+		case 4:
+			if (::L4BFormations.IsEntityEnabled("radio"))
+			{
+				local target = ::L4BFormations.GetL4D1BotTarget(Vector(-4997.125000, 9136.904297, -173.958755));
+				if (::Left4Bots.Automation.DoUse(target, "radio", Vector(-4997.125000, 9136.904297, -173.958755)))
+				{
+					::Left4Bots.Automation.step = 5;
+				}
 			}
 			break;
 	}
@@ -58,7 +74,7 @@ IncludeScript("left4bots2/formations/formation_manager");
 
 		case "plane_radio_button1":
 			::Left4Bots.Automation.ResetTasks();
-			::Left4Bots.Automation.step = 3;
+			::Left4Bots.Automation.step = 4;
 			break;
 
 		case "plane_radio_button2":
