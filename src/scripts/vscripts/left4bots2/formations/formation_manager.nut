@@ -22,6 +22,56 @@ if (!("MinigunEnabled" in ::L4BFormations))
 	::L4BFormations.MinigunEnabled <- false;
 }
 
+if (!("RoamEnabled" in ::L4BFormations))
+{
+	::L4BFormations.RoamEnabled <- true;
+}
+
+if (!("RoamRadius" in ::L4BFormations))
+{
+	::L4BFormations.RoamRadius <- 55.0;
+}
+
+if (!("RoamMinStep" in ::L4BFormations))
+{
+	::L4BFormations.RoamMinStep <- 26.0;
+}
+
+if (!("RoamMaxZDiff" in ::L4BFormations))
+{
+	::L4BFormations.RoamMaxZDiff <- 24.0;
+}
+
+if (!("RoamDwellMin" in ::L4BFormations))
+{
+	::L4BFormations.RoamDwellMin <- 2.5;
+}
+
+if (!("RoamDwellMax" in ::L4BFormations))
+{
+	::L4BFormations.RoamDwellMax <- 6.5;
+}
+
+if (!("RoamMoveTimeout" in ::L4BFormations))
+{
+	::L4BFormations.RoamMoveTimeout <- 5.0;
+}
+
+if (!("RoamWalkChanceCalm" in ::L4BFormations))
+{
+	::L4BFormations.RoamWalkChanceCalm <- 65;
+}
+
+if (!("RoamWalkChanceCombat" in ::L4BFormations))
+{
+	::L4BFormations.RoamWalkChanceCombat <- 25;
+}
+
+if (!("RoamSlotClearance" in ::L4BFormations))
+{
+	::L4BFormations.RoamSlotClearance <- 52.0;
+}
+
 if (!("_ActiveTask" in ::L4BFormations))
 {
 	::L4BFormations._ActiveTask <- null;
@@ -123,6 +173,9 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 {
 	_holdSlots = null;
 	_botSlotMap = null;
+	_botRoamState = null;
+	_slotRoamAreas = null;
+	_walkingBots = null;
 	_ammoReplenishBots = null;
 	_tankMode = false;
 	_startTime = 0.0;
@@ -151,6 +204,9 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 		}
 
 		_botSlotMap = {};
+		_botRoamState = {};
+		_slotRoamAreas = {};
+		_walkingBots = {};
 		_ammoReplenishBots = {};
 		_tankMode = false;
 		_startTime = Time();
@@ -164,6 +220,54 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 		_gunBurstStart = 0.0;
 		_gunCooldownUntil = 0.0;
 		_minigunTimerActive = false;
+	}
+
+	function _SetBotWalk(bot, enable)
+	{
+		if (bot == null || !bot.IsValid())
+		{
+			return;
+		}
+		local uid = bot.GetPlayerUserId();
+		if (enable)
+		{
+			::Left4Utils.PlayerForceButton(bot, BUTTON_WALK);
+			_walkingBots[uid] <- bot;
+		}
+		else
+		{
+			if (uid in _walkingBots)
+			{
+				::Left4Utils.PlayerUnForceButton(bot, BUTTON_WALK);
+				delete _walkingBots[uid];
+			}
+		}
+	}
+
+	function _ClearAllBotWalks()
+	{
+		foreach (uid, bot in _walkingBots)
+		{
+			if (bot != null && bot.IsValid())
+			{
+				::Left4Utils.PlayerUnForceButton(bot, BUTTON_WALK);
+			}
+		}
+		_walkingBots.clear();
+
+		foreach (bot in _l4b.Survivors)
+		{
+			if (bot != null && bot.IsValid() && IsPlayerABot(bot))
+			{
+				::Left4Utils.PlayerUnForceButton(bot, BUTTON_WALK);
+			}
+		}
+	}
+
+	function _ResetAllRoamStates()
+	{
+		_ClearAllBotWalks();
+		_botRoamState.clear();
 	}
 
 	function _GetValidBots()
@@ -181,6 +285,7 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 
 	function _CancelAllBotWaits()
 	{
+		_ClearAllBotWalks();
 		foreach (bot in _l4b.Survivors)
 		{
 			if (bot != null && bot.IsValid() && IsPlayerABot(bot))
@@ -197,6 +302,7 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 			}
 		}
 		_ammoReplenishBots.clear();
+		_botRoamState.clear();
 	}
 
 	function _BotNeedsAmmo(bot)
@@ -600,7 +706,7 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 			scope.BotCancelOrders("wait");
 		}
 		local prevWaitRadius = _l4b.Settings.move_end_radius_wait;
-		_l4b.Settings.move_end_radius_wait = 28;
+		_l4b.Settings.move_end_radius_wait = 16;
 		try
 		{
 			_l4b.BotOrderAdd(bot, "wait", null, null, pos, null, 0.0, canPause);
@@ -611,6 +717,417 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 			throw e;
 		}
 		_l4b.Settings.move_end_radius_wait = prevWaitRadius;
+	}
+
+	function _AreasMutuallyConnected(areaA, areaB, dirFromA)
+	{
+		local oppDir = (dirFromA + 2) % 4;
+		local back = {};
+		try
+		{
+			areaB.GetAdjacentAreas(oppDir, back);
+		}
+		catch (e)
+		{
+			return false;
+		}
+		local idA = areaA.GetID();
+		foreach (k, v in back)
+		{
+			if (v != null && v.IsValid() && v.GetID() == idA)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function _AreaHasLadders(area)
+	{
+		local lads = {};
+		try
+		{
+			::Left4Utils.GetAllLaddersOfArea(area, lads);
+		}
+		catch (e)
+		{
+			return false;
+		}
+		return lads.len() > 0;
+	}
+
+	function _GetSafeRoamAreas(slotIdx, anchorPos)
+	{
+		if (slotIdx in _slotRoamAreas)
+		{
+			return _slotRoamAreas[slotIdx];
+		}
+
+		local result = [];
+		local anchorArea = null;
+		try
+		{
+			anchorArea = NavMesh.GetNearestNavArea(anchorPos, 120.0, false, true);
+		}
+		catch (e)
+		{
+		}
+
+		if (anchorArea == null || !anchorArea.IsValid())
+		{
+			_slotRoamAreas[slotIdx] <- result;
+			return result;
+		}
+
+		local visited = {};
+		visited[anchorArea.GetID()] <- true;
+		result.append(anchorArea);
+
+		local maxCenterDistSq = (::L4BFormations.RoamRadius + 45.0) * (::L4BFormations.RoamRadius + 45.0);
+		local maxZDiff = ::L4BFormations.RoamMaxZDiff;
+
+		// 2-hop BFS over mutually connected, same-elevation, ladder-free NavAreas
+		local frontier = [anchorArea];
+		for (local depth = 0; depth < 2; depth++)
+		{
+			local nextFrontier = [];
+			foreach (cur in frontier)
+			{
+				for (local dir = 0; dir < 4; dir++)
+				{
+					local adjTbl = {};
+					try
+					{
+						cur.GetAdjacentAreas(dir, adjTbl);
+					}
+					catch (e)
+					{
+						continue;
+					}
+
+					foreach (k, adj in adjTbl)
+					{
+						if (adj == null || !adj.IsValid())
+						{
+							continue;
+						}
+						local adjId = adj.GetID();
+						if (adjId in visited)
+						{
+							continue;
+						}
+						visited[adjId] <- true;
+
+						try
+						{
+							if (adj.IsBlocked(TEAM_SURVIVORS, false) || adj.IsDamaging() || adj.IsUnderwater())
+							{
+								continue;
+							}
+						}
+						catch (e)
+						{
+						}
+
+						if (!_AreasMutuallyConnected(cur, adj, dir))
+						{
+							continue;
+						}
+
+						local c = adj.GetCenter();
+						local dz = c.z - anchorPos.z;
+						if (dz < 0.0)
+						{
+							dz = -dz;
+						}
+						if (dz > maxZDiff)
+						{
+							continue;
+						}
+
+						local dx = c.x - anchorPos.x;
+						local dy = c.y - anchorPos.y;
+						if ((dx * dx + dy * dy) > maxCenterDistSq)
+						{
+							continue;
+						}
+
+						if (_AreaHasLadders(adj))
+						{
+							continue;
+						}
+
+						result.append(adj);
+						nextFrontier.append(adj);
+					}
+				}
+			}
+			frontier = nextFrontier;
+			if (frontier.len() == 0)
+			{
+				break;
+			}
+		}
+
+		_slotRoamAreas[slotIdx] <- result;
+		return result;
+	}
+
+	function _IsRoamPosClear(cand, bot, uid, slotIdx, activeSlots, slotLimit)
+	{
+		local minClearSq = ::L4BFormations.RoamSlotClearance * ::L4BFormations.RoamSlotClearance;
+		for (local i = 0; i < slotLimit; i++)
+		{
+			if (i == slotIdx)
+			{
+				continue;
+			}
+			if ((cand - activeSlots[i]).LengthSqr() < minClearSq)
+			{
+				return false;
+			}
+		}
+
+		foreach (otherUid, st in _botRoamState)
+		{
+			if (otherUid == uid || st == null || st.pos == null)
+			{
+				continue;
+			}
+			if ((cand - st.pos).LengthSqr() < minClearSq)
+			{
+				return false;
+			}
+		}
+
+		local startPos = bot.GetOrigin() + Vector(0, 0, 38);
+		local endPos = cand + Vector(0, 0, 38);
+		local tr = { start = startPos, end = endPos, ignore = bot, mask = _l4b.Settings.tracemask_others };
+		TraceLine(tr);
+		return tr.fraction >= 0.85;
+	}
+
+	function _PickRoamPoint(bot, uid, slotIdx, anchorPos, activeSlots, slotLimit)
+	{
+		local botPos = bot.GetOrigin();
+		local minStepSq = ::L4BFormations.RoamMinStep * ::L4BFormations.RoamMinStep;
+		local maxRadSq = ::L4BFormations.RoamRadius * ::L4BFormations.RoamRadius;
+		local maxZDiff = ::L4BFormations.RoamMaxZDiff;
+
+		// Occasionally step back to the exact anchor slot if drifted away from it
+		local adx = botPos.x - anchorPos.x;
+		local ady = botPos.y - anchorPos.y;
+		if ((adx * adx + ady * ady) >= minStepSq && RandomInt(1, 100) <= 25)
+		{
+			if (_IsRoamPosClear(anchorPos, bot, uid, slotIdx, activeSlots, slotLimit))
+			{
+				return anchorPos;
+			}
+		}
+
+		local areas = _GetSafeRoamAreas(slotIdx, anchorPos);
+		if (areas.len() == 0)
+		{
+			return null;
+		}
+
+		local inset = 16.0;
+		for (local attempt = 0; attempt < 16; attempt++)
+		{
+			local area = areas[RandomInt(0, areas.len() - 1)];
+			if (area == null || !area.IsValid())
+			{
+				continue;
+			}
+
+			local c = area.GetCenter();
+			local hx = (area.GetSizeX() * 0.5) - inset;
+			local hy = (area.GetSizeY() * 0.5) - inset;
+			if (hx < 0.0)
+			{
+				hx = 0.0;
+			}
+			if (hy < 0.0)
+			{
+				hy = 0.0;
+			}
+
+			local rx = c.x + ((hx > 0.0) ? RandomFloat(-hx, hx) : 0.0);
+			local ry = c.y + ((hy > 0.0) ? RandomFloat(-hy, hy) : 0.0);
+
+			local dAnchX = rx - anchorPos.x;
+			local dAnchY = ry - anchorPos.y;
+			if ((dAnchX * dAnchX + dAnchY * dAnchY) > maxRadSq)
+			{
+				continue;
+			}
+
+			local dBotX = rx - botPos.x;
+			local dBotY = ry - botPos.y;
+			if ((dBotX * dBotX + dBotY * dBotY) < minStepSq)
+			{
+				continue;
+			}
+
+			local rz = c.z;
+			try
+			{
+				rz = area.GetZ(Vector(rx, ry, c.z));
+			}
+			catch (e)
+			{
+			}
+
+			local dz = rz - anchorPos.z;
+			if (dz < 0.0)
+			{
+				dz = -dz;
+			}
+			if (dz > maxZDiff)
+			{
+				continue;
+			}
+
+			local cand = Vector(rx, ry, rz + 4.0);
+			if (_IsRoamPosClear(cand, bot, uid, slotIdx, activeSlots, slotLimit))
+			{
+				return cand;
+			}
+		}
+
+		if ((adx * adx + ady * ady) >= minStepSq && _IsRoamPosClear(anchorPos, bot, uid, slotIdx, activeSlots, slotLimit))
+		{
+			return anchorPos;
+		}
+		return null;
+	}
+
+	function _IsUnderRoamCombatPressure(bot)
+	{
+		if (bot.IsInCombat())
+		{
+			return true;
+		}
+		local pos = bot.GetOrigin();
+		if (Entities.FindByClassnameNearest("infected", pos, 350.0) != null)
+		{
+			return true;
+		}
+		if (_l4b.HasVisibleSpecialInfectedWithin(bot, pos, 500))
+		{
+			return true;
+		}
+		return false;
+	}
+
+	function _UpdateBotRoamTarget(bot, uid, slotIdx, anchorPos, activeSlots, slotLimit)
+	{
+		local now = Time();
+		if (!(uid in _botRoamState))
+		{
+			_botRoamState[uid] <- {
+				pos = anchorPos,
+				nextMoveTime = 0.0,
+				moveStartTime = now,
+				walking = false,
+				atAnchorOnce = false
+			};
+		}
+
+		local st = _botRoamState[uid];
+		local botPos = bot.GetOrigin();
+		local scope = bot.GetScriptScope();
+		local isWaiting = (scope != null && ("Waiting" in scope) && scope.Waiting);
+		local isPaused = (scope != null && ("Paused" in scope) && scope.Paused != 0);
+		local onLadder = (NetProps.GetPropInt(bot, "movetype") == 9);
+		local cantRoam = (bot.IsIncapacitated() || bot.IsIT() || isPaused || onLadder);
+
+		// Never force walk while paused, climbing a ladder, incapped, or returning from far away
+		local distToAnchorSq = (botPos - anchorPos).LengthSqr();
+		if (!::L4BFormations.RoamEnabled || cantRoam)
+		{
+			_SetBotWalk(bot, false);
+			st.walking = false;
+			if (!::L4BFormations.RoamEnabled)
+			{
+				st.pos = anchorPos;
+				st.nextMoveTime = 0.0;
+			}
+			return st.pos;
+		}
+
+		if (distToAnchorSq > (105.0 * 105.0))
+		{
+			_SetBotWalk(bot, false);
+			st.walking = false;
+			st.pos = anchorPos;
+			st.moveStartTime = now;
+			st.nextMoveTime = 0.0;
+			return st.pos;
+		}
+
+		local arrived = (isWaiting || (botPos - st.pos).LengthSqr() <= (24.0 * 24.0));
+		if (!st.atAnchorOnce)
+		{
+			_SetBotWalk(bot, false);
+			st.walking = false;
+			if (arrived)
+			{
+				st.atAnchorOnce = true;
+				st.nextMoveTime = now + RandomFloat(1.5, 5.0);
+			}
+			return st.pos;
+		}
+
+		if (arrived)
+		{
+			if (st.walking)
+			{
+				_SetBotWalk(bot, false);
+				st.walking = false;
+			}
+			if (st.nextMoveTime <= 0.0)
+			{
+				st.nextMoveTime = now + RandomFloat(::L4BFormations.RoamDwellMin, ::L4BFormations.RoamDwellMax);
+			}
+			else if (now >= st.nextMoveTime)
+			{
+				local nextPos = _PickRoamPoint(bot, uid, slotIdx, anchorPos, activeSlots, slotLimit);
+				if (nextPos != null)
+				{
+					local walkChance = _IsUnderRoamCombatPressure(bot) ? ::L4BFormations.RoamWalkChanceCombat : ::L4BFormations.RoamWalkChanceCalm;
+					local shouldWalk = (RandomInt(1, 100) <= walkChance);
+					st.pos = nextPos;
+					st.walking = shouldWalk;
+					st.moveStartTime = now;
+					st.nextMoveTime = 0.0;
+					_SetBotWalk(bot, shouldWalk);
+				}
+				else
+				{
+					st.nextMoveTime = now + RandomFloat(::L4BFormations.RoamDwellMin, ::L4BFormations.RoamDwellMax);
+				}
+			}
+		}
+		else
+		{
+			// Drop walk if a close threat appears mid-step or if move timed out
+			if (st.walking && Entities.FindByClassnameNearest("infected", botPos, 160.0) != null)
+			{
+				_SetBotWalk(bot, false);
+				st.walking = false;
+			}
+			else if ((now - st.moveStartTime) >= ::L4BFormations.RoamMoveTimeout)
+			{
+				_SetBotWalk(bot, false);
+				st.walking = false;
+				st.pos = anchorPos;
+				st.moveStartTime = now;
+				st.nextMoveTime = now + RandomFloat(::L4BFormations.RoamDwellMin, ::L4BFormations.RoamDwellMax);
+			}
+		}
+
+		return st.pos;
 	}
 
 	function _HasActiveTank()
@@ -845,6 +1362,19 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 		foreach (uid in toRemove)
 		{
 			delete _botSlotMap[uid];
+			if (uid in _botRoamState)
+			{
+				delete _botRoamState[uid];
+			}
+			if (uid in _walkingBots)
+			{
+				local oldBot = _walkingBots[uid];
+				if (oldBot != null && oldBot.IsValid())
+				{
+					::Left4Utils.PlayerUnForceButton(oldBot, BUTTON_WALK);
+				}
+				delete _walkingBots[uid];
+			}
 		}
 
 		// Assign newly joined/revived bots to the nearest unoccupied active slot
@@ -938,6 +1468,11 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 
 			if (_gunnerBot != null && bot == _gunnerBot && _gunnerGun != null && _gunnerGun.IsValid())
 			{
+				_SetBotWalk(bot, false);
+				if (uid in _botRoamState)
+				{
+					delete _botRoamState[uid];
+				}
 				if (_IsBotMounted(bot))
 				{
 					_StartMinigunTimer();
@@ -963,6 +1498,7 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 
 			if (uid in _ammoReplenishBots)
 			{
+				_SetBotWalk(bot, false);
 				if (!_IsCalmForAmmo(bot) || !_BotNeedsAmmo(bot) || !_l4b.BotHasOrder(bot, "use"))
 				{
 					local scope = bot.GetScriptScope();
@@ -982,6 +1518,11 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 				local ammo = _FindNearestAmmoPack(bot);
 				if (ammo != null && ammo.IsValid())
 				{
+					_SetBotWalk(bot, false);
+					if (uid in _botRoamState)
+					{
+						delete _botRoamState[uid];
+					}
 					bot.GetScriptScope().BotCancelOrders("wait");
 					_l4b.BotOrderAdd(bot, "use", null, ammo, ammo.GetOrigin(), null, 0.0, true);
 					_ammoReplenishBots[uid] <- true;
@@ -989,10 +1530,16 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 				}
 			}
 
-			local pos = activeSlots[_botSlotMap[uid]];
-			if (!_l4b.BotHasOrder(bot, "wait", null, pos))
+			local slotIdx = _botSlotMap[uid];
+			local anchorPos = activeSlots[slotIdx];
+			local targetPos = _UpdateBotRoamTarget(bot, uid, slotIdx, anchorPos, activeSlots, slotLimit);
+			if (!_l4b.BotHasOrder(bot, "wait", null, targetPos))
 			{
-				_IssueFormationWait(bot, pos, _canPause);
+				_IssueFormationWait(bot, targetPos, _canPause);
+				if ((uid in _botRoamState) && _botRoamState[uid].walking)
+				{
+					_SetBotWalk(bot, true);
+				}
 			}
 		}
 	}
@@ -1223,6 +1770,30 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 
 		local stateStr = ::L4BFormations.MinigunEnabled ? "ENABLED" : "DISABLED";
 		Say(null, "[L4BFormations] Bot minigun/turret use " + stateStr + ".", false);
+		return true;
+	}
+	else if (text == "!roam" || text == "!roam on" || text == "!roam off")
+	{
+		if (text == "!roam on")
+		{
+			::L4BFormations.RoamEnabled = true;
+		}
+		else if (text == "!roam off")
+		{
+			::L4BFormations.RoamEnabled = false;
+		}
+		else
+		{
+			::L4BFormations.RoamEnabled = !::L4BFormations.RoamEnabled;
+		}
+
+		if (!::L4BFormations.RoamEnabled && ::L4BFormations._ActiveTask != null)
+		{
+			::L4BFormations._ActiveTask._ResetAllRoamStates();
+		}
+
+		local stateStr = ::L4BFormations.RoamEnabled ? "ENABLED" : "DISABLED";
+		Say(null, "[L4BFormations] Holdout local roaming " + stateStr + ".", false);
 		return true;
 	}
 
