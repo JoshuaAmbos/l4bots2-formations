@@ -325,5 +325,37 @@ local c3m4TankSpread =
 			Vector(3925.00, -3487.50, -152.30),
 			Vector(4400.00, -4062.50, -204.80)
 		]
+	},
+
+	// Dead Air (Fuel truck high ground + tarmac elevated perimeter)
+	c11m5_runway =
+	{
+		hold =
+		[
+			// Slots 0..3: Core 4-survivor squad (Fuel truck roof, SE catwalk above radio, West container stack, ammo overlook)
+			Vector(-5200.60, 9150.30, -113.40),
+			Vector(-4987.50, 9012.50, -63.20),
+			Vector(-5462.90, 9218.10, -83.50),
+			Vector(-4800.00, 9200.00, -192.00),
+
+			// Slots 4..7: Extended 8-survivor wide tarmac high-ground perimeter (SW scaffold, NW wing/jetway & rubble ridge)
+			Vector(-5812.50, 8925.00, -61.10),
+			Vector(-5512.50, 10337.50, 61.10),
+			Vector(-5887.50, 10337.50, 87.90),
+			Vector(-6062.50, 10075.00, 15.40)
+		],
+
+		tank =
+		[
+			// Wide open tarmac Tank-kiting ring
+			Vector(-4462.50, 9450.00, -191.80),
+			Vector(-4587.50, 10412.50, -192.00),
+			Vector(-5775.00, 9887.50, -190.30),
+			Vector(-5850.00, 9687.50, -191.50),
+			Vector(-6375.00, 9712.50, -191.70),
+			Vector(-6037.50, 8887.50, -192.00),
+			Vector(-5200.00, 8807.50, -192.00),
+			Vector(-3975.00, 9187.50, -192.00)
+		]
 	}
 };

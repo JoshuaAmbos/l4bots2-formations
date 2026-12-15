@@ -72,6 +72,31 @@ if (!("RoamSlotClearance" in ::L4BFormations))
 	::L4BFormations.RoamSlotClearance <- 52.0;
 }
 
+if (!("TankSupportEnabled" in ::L4BFormations))
+{
+	::L4BFormations.TankSupportEnabled <- true;
+}
+
+if (!("TankEngageMaxDist" in ::L4BFormations))
+{
+	::L4BFormations.TankEngageMaxDist <- 800.0;
+}
+
+if (!("TankLosEngageDist" in ::L4BFormations))
+{
+	::L4BFormations.TankLosEngageDist <- 480.0;
+}
+
+if (!("TankKiteTetherDist" in ::L4BFormations))
+{
+	::L4BFormations.TankKiteTetherDist <- 1050.0;
+}
+
+if (!("TankKiteTeamMaxDist" in ::L4BFormations))
+{
+	::L4BFormations.TankKiteTeamMaxDist <- 750.0;
+}
+
 if (!("_ActiveTask" in ::L4BFormations))
 {
 	::L4BFormations._ActiveTask <- null;
@@ -172,10 +197,13 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 ::Left4Bots.Automation.HoldFormation <- class extends ::Left4Bots.Automation.Task
 {
 	_holdSlots = null;
+	_tankSlots = null;
+	_arenaCenter = null;
 	_botSlotMap = null;
 	_botRoamState = null;
 	_slotRoamAreas = null;
 	_walkingBots = null;
+	_botTankGoto = null;
 	_ammoReplenishBots = null;
 	_tankMode = false;
 	_startTime = 0.0;
@@ -203,10 +231,31 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 			}
 		}
 
+		_tankSlots = [];
+		if (tankSlots != null)
+		{
+			foreach (pos in tankSlots)
+			{
+				_tankSlots.append(::L4BFormations.SnapToNav(pos));
+			}
+		}
+
+		local centerRef = (_tankSlots.len() > 0) ? _tankSlots : _holdSlots;
+		if (centerRef.len() > 0)
+		{
+			local sum = Vector(0, 0, 0);
+			foreach (p in centerRef)
+			{
+				sum = sum + p;
+			}
+			_arenaCenter = sum * (1.0 / centerRef.len());
+		}
+
 		_botSlotMap = {};
 		_botRoamState = {};
 		_slotRoamAreas = {};
 		_walkingBots = {};
+		_botTankGoto = {};
 		_ammoReplenishBots = {};
 		_tankMode = false;
 		_startTime = Time();
@@ -294,6 +343,7 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 				if (scope != null && "BotCancelOrders" in scope)
 				{
 					scope.BotCancelOrders("wait");
+					scope.BotCancelOrders("goto");
 					if (bot.GetPlayerUserId() in _ammoReplenishBots)
 					{
 						scope.BotCancelOrders("use");
@@ -303,6 +353,7 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 		}
 		_ammoReplenishBots.clear();
 		_botRoamState.clear();
+		_botTankGoto.clear();
 	}
 
 	function _BotNeedsAmmo(bot)
@@ -1146,6 +1197,274 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 		return false;
 	}
 
+	function _GetActiveTanks()
+	{
+		local active = [];
+		if (!("Tanks" in _l4b))
+		{
+			return active;
+		}
+		foreach (tank in _l4b.Tanks)
+		{
+			if (tank != null && tank.IsValid() && NetProps.GetPropInt(tank, "m_lifeState") == 0 && !tank.IsDead() && !tank.IsDying() && !tank.IsIncapacitated())
+			{
+				active.append(tank);
+			}
+		}
+		return active;
+	}
+
+	function _IsTankEngaged(tank, survivors)
+	{
+		if (NetProps.HasProp(tank, "m_lookatPlayer") && NetProps.GetPropInt(tank, "m_lookatPlayer") >= 0)
+		{
+			return true;
+		}
+		local tankOrg = tank.GetOrigin();
+		local tankAim = tank.GetCenter();
+		local mask = _l4b.Settings.tracemask_others;
+		foreach (surv in survivors)
+		{
+			local dSq = (surv.GetOrigin() - tankOrg).LengthSqr();
+			if (dSq <= (950.0 * 950.0))
+			{
+				return true;
+			}
+			if (dSq <= (1400.0 * 1400.0) && ::L4BFormations.HasClearTankTrace(surv.EyePosition(), tankAim, surv, tank, mask))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	function _PickTankSupportPos(botPos, tank)
+	{
+		local tankOrg = tank.GetOrigin();
+		local tankAim = tank.GetCenter();
+		local mask = _l4b.Settings.tracemask_others;
+		local bestPos = null;
+		local bestScore = 1e9;
+
+		foreach (slot in _tankSlots)
+		{
+			local tankDist = (slot - tankOrg).Length();
+			if (tankDist < 420.0 || tankDist > 780.0)
+			{
+				continue;
+			}
+			local hasLos = ::L4BFormations.HasClearTankTrace(slot + Vector(0, 0, 48), tankAim, null, tank, mask);
+			local score = (botPos - slot).Length() + (hasLos ? 0.0 : 500.0);
+			if (score < bestScore)
+			{
+				bestScore = score;
+				bestPos = slot;
+			}
+		}
+
+		if (bestPos != null)
+		{
+			return bestPos;
+		}
+		return ::L4BFormations.SnapToNav(tankOrg);
+	}
+
+	function _PickKiteTetherPos(botPos, tankOrg)
+	{
+		local toTank = tankOrg - botPos;
+		local toTankLen = toTank.Length();
+		local tankDir = (toTankLen > 1.0) ? (toTank * (1.0 / toTankLen)) : Vector(0, 0, 0);
+
+		local bestPos = null;
+		local bestScore = 1e9;
+		foreach (slot in _tankSlots)
+		{
+			local tankDist = (slot - tankOrg).Length();
+			if (tankDist < 480.0)
+			{
+				continue;
+			}
+			local toSlot = slot - botPos;
+			local toSlotLen = toSlot.Length();
+			if (toSlotLen > 1.0 && toTankLen > 1.0)
+			{
+				local cosAng = (toSlot * (1.0 / toSlotLen)).Dot(tankDir);
+				if (cosAng > 0.65 && toTankLen < toSlotLen)
+				{
+					continue;
+				}
+			}
+			local score = (slot - _arenaCenter).Length() + (toSlotLen * 0.35);
+			if (score < bestScore)
+			{
+				bestScore = score;
+				bestPos = slot;
+			}
+		}
+
+		if (bestPos != null)
+		{
+			return bestPos;
+		}
+		return null;
+	}
+
+	function _CancelTankGoto(bot, uid)
+	{
+		local scope = bot.GetScriptScope();
+		if (scope != null && "BotCancelOrders" in scope)
+		{
+			scope.BotCancelOrders("goto");
+		}
+		if (uid in _botTankGoto)
+		{
+			delete _botTankGoto[uid];
+		}
+	}
+
+	function _IssueTankGoto(bot, uid, targetPos)
+	{
+		local now = Time();
+		if (uid in _botTankGoto)
+		{
+			local prev = _botTankGoto[uid];
+			if ((prev.pos - targetPos).LengthSqr() <= (110.0 * 110.0) && (now - prev.time) < 2.0 && _l4b.BotHasOrder(bot, "goto"))
+			{
+				return;
+			}
+		}
+
+		local scope = bot.GetScriptScope();
+		if (scope != null && "BotCancelOrders" in scope)
+		{
+			scope.BotCancelOrders("goto");
+		}
+		_l4b.BotOrderAdd(bot, "goto", null, null, targetPos, null, 0.0, false);
+		_botTankGoto[uid] <- { pos = targetPos, time = now };
+	}
+
+	function _UpdateTankCombat(bots)
+	{
+		if (!::L4BFormations.TankSupportEnabled)
+		{
+			return;
+		}
+
+		local tanks = _GetActiveTanks();
+		if (tanks.len() == 0)
+		{
+			return;
+		}
+
+		local standingSurvs = [];
+		foreach (surv in _l4b.Survivors)
+		{
+			if (surv != null && surv.IsValid() && !surv.IsDead() && !surv.IsDying() && !surv.IsIncapacitated())
+			{
+				standingSurvs.append(surv);
+			}
+		}
+
+		local engagedTanks = [];
+		foreach (tank in tanks)
+		{
+			if (_IsTankEngaged(tank, standingSurvs))
+			{
+				engagedTanks.append(tank);
+			}
+		}
+
+		if (engagedTanks.len() == 0)
+		{
+			foreach (bot in bots)
+			{
+				_CancelTankGoto(bot, bot.GetPlayerUserId());
+			}
+			return;
+		}
+
+		local mask = _l4b.Settings.tracemask_others;
+		local engageMax = ::L4BFormations.TankEngageMaxDist;
+		local losMinDist = ::L4BFormations.TankLosEngageDist;
+		local tetherDist = ::L4BFormations.TankKiteTetherDist;
+		local teamMaxDist = ::L4BFormations.TankKiteTeamMaxDist;
+
+		foreach (bot in bots)
+		{
+			local uid = bot.GetPlayerUserId();
+			if (bot.IsIncapacitated() || bot.IsIT())
+			{
+				_CancelTankGoto(bot, uid);
+				continue;
+			}
+
+			local aw = bot.GetActiveWeapon();
+			local isHealing = (aw != null && aw.IsValid() && aw.GetClassname() == "weapon_first_aid_kit");
+			local isReviving = (NetProps.HasProp(bot, "m_reviveTarget") && NetProps.GetPropEntity(bot, "m_reviveTarget") != null);
+			local scope = bot.GetScriptScope();
+			local busyHighMove = (scope != null && ("MoveType" in scope) && ("AI_MOVE_TYPE" in getroottable()) && scope.MoveType > AI_MOVE_TYPE.Order);
+			if (isHealing || isReviving || busyHighMove)
+			{
+				continue;
+			}
+
+			local botPos = bot.GetOrigin();
+			local nearestTank = null;
+			local nearestDist = 1e9;
+			foreach (tank in engagedTanks)
+			{
+				local d = (botPos - tank.GetOrigin()).Length();
+				if (d < nearestDist)
+				{
+					nearestDist = d;
+					nearestTank = tank;
+				}
+			}
+
+			if (nearestTank == null)
+			{
+				continue;
+			}
+
+			local hasLos = ::L4BFormations.HasClearTankTrace(bot.EyePosition(), nearestTank.GetCenter(), bot, nearestTank, mask);
+			local nearestMateDist = 1e9;
+			foreach (surv in standingSurvs)
+			{
+				if (surv == bot)
+				{
+					continue;
+				}
+				local md = (botPos - surv.GetOrigin()).Length();
+				if (md < nearestMateDist)
+				{
+					nearestMateDist = md;
+				}
+			}
+
+			if (nearestDist > engageMax || (!hasLos && nearestDist > losMinDist))
+			{
+				local supportPos = _PickTankSupportPos(botPos, nearestTank);
+				_IssueTankGoto(bot, uid, supportPos);
+			}
+			else if (nearestDist >= 675.0 && _arenaCenter != null && (botPos - _arenaCenter).Length() > tetherDist && nearestMateDist > teamMaxDist)
+			{
+				local tetherPos = _PickKiteTetherPos(botPos, nearestTank.GetOrigin());
+				if (tetherPos != null)
+				{
+					_IssueTankGoto(bot, uid, tetherPos);
+				}
+				else
+				{
+					_CancelTankGoto(bot, uid);
+				}
+			}
+			else
+			{
+				_CancelTankGoto(bot, uid);
+			}
+		}
+	}
+
 	function _SteerGunnerAim(bot, aimPos)
 	{
 		local scope = bot.GetScriptScope();
@@ -1315,15 +1634,13 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 		{
 			_tankMode = hasTank;
 			_botSlotMap.clear();
-			if (_tankMode)
-			{
-				_DismountMinigun();
-				_CancelAllBotWaits();
-			}
+			_DismountMinigun();
+			_CancelAllBotWaits();
 		}
 
 		if (_tankMode)
 		{
+			_UpdateTankCombat(bots);
 			return;
 		}
 
