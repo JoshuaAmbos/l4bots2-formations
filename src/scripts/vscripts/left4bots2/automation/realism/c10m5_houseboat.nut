@@ -6,6 +6,56 @@ IncludeScript("left4bots2/formations/formation_manager");
 ::Left4Bots.Automation.checkpointleft <- false;
 ::Left4Bots.Automation.formationStarted <- false;
 
+::Left4Bots.Automation._PickHouseboatRadioTarget <- function()
+{
+	if (::Left4Bots.Survivors.len() <= 4)
+	{
+		return "bot";
+	}
+
+	local radioPos = Vector(3895.501465, -4133.611328, -151.968750);
+	local candidates = [];
+
+	foreach (bot in ::Left4Bots.Bots)
+	{
+		if (bot == null || !bot.IsValid() || bot.IsDead() || bot.IsDying())
+		{
+			continue;
+		}
+
+		local charName = ::Left4Utils.GetCharacterName(bot).tolower();
+		local charIdx = NetProps.GetPropInt(bot, "m_survivorCharacter");
+		if (charIdx < 4 && charName != "bill" && charName != "zoey" && charName != "francis" && charName != "louis")
+		{
+			continue;
+		}
+
+		local resolveName = (::Left4Bots.GetBotByName(charName) == bot) ? charName : bot.GetPlayerName();
+		if (::Left4Bots.GetBotByName(resolveName) != bot)
+		{
+			continue;
+		}
+
+		candidates.append({
+			name = resolveName,
+			distSq = (bot.GetOrigin() - radioPos).LengthSqr()
+		});
+	}
+
+	if (candidates.len() == 0)
+	{
+		return "bot";
+	}
+
+	candidates.sort(@(a, b) a.distSq <=> b.distSq);
+	local targetStr = candidates[0].name;
+	for (local i = 1; i < candidates.len(); i++)
+	{
+		targetStr += "," + candidates[i].name;
+	}
+	return targetStr;
+}
+
 ::Left4Bots.Automation._StartHouseboatFormation <- function()
 {
 	if (::Left4Bots.Automation.formationStarted)
@@ -13,6 +63,7 @@ IncludeScript("left4bots2/formations/formation_manager");
 		return;
 	}
 	::Left4Bots.Automation.formationStarted = true;
+	::Left4Bots.Automation.step = 6;
 	::Left4Bots.Automation.DoHoldFormation("c10m5_houseboat");
 	::Left4Bots.Automation.StartTasks(true);
 	printl("[L4BFormations] Death Toll holding formation preset 'c10m5_houseboat'");
@@ -36,16 +87,32 @@ IncludeScript("left4bots2/formations/formation_manager");
 			break;
 
 		case 2:
-			if (!::Left4Bots.Automation.TaskExists("bots", "RegroupAt") && ::L4BFormations.IsEntityEnabled("radio_button") && ::Left4Bots.Automation.DoUse("bots", "radio_button", Vector(3895.501465, -4133.611328, -151.968750)))
+			if (!::Left4Bots.Automation.TaskExists("bots", "RegroupAt"))
 			{
+				::Left4Bots.Automation.DoRegroupAt(Vector(3895.501465, -4133.611328, -151.968750), 20);
 				::Left4Bots.Automation.step++;
 			}
 			break;
 
-		case 4:
-			if (::L4BFormations.IsEntityEnabled("radio") && ::Left4Bots.Automation.DoUse("bot", "radio", Vector(3895.501465, -4133.611328, -151.968750)))
+		case 3:
+			if (!::Left4Bots.Automation.TaskExists("bots", "RegroupAt") && ::L4BFormations.IsEntityEnabled("radio_button"))
 			{
-				::Left4Bots.Automation.step++;
+				local target = ::Left4Bots.Automation._PickHouseboatRadioTarget();
+				if (::Left4Bots.Automation.DoUse(target, "radio_button", Vector(3895.501465, -4133.611328, -151.968750)))
+				{
+					::Left4Bots.Automation.step++;
+				}
+			}
+			break;
+
+		case 5:
+			if (::L4BFormations.IsEntityEnabled("radio"))
+			{
+				local target = ::Left4Bots.Automation._PickHouseboatRadioTarget();
+				if (::Left4Bots.Automation.DoUse(target, "radio", Vector(3895.501465, -4133.611328, -151.968750)))
+				{
+					::Left4Bots.Automation.step++;
+				}
 			}
 			break;
 	}
@@ -66,7 +133,7 @@ IncludeScript("left4bots2/formations/formation_manager");
 
 		case "boat_radio_button1":
 			::Left4Bots.Automation.ResetTasks();
-			::Left4Bots.Automation.step = 4;
+			::Left4Bots.Automation.step = 5;
 			break;
 
 		case "boat_radio_button2":
