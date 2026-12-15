@@ -292,5 +292,38 @@ local c3m4TankSpread =
 			Vector(-5812.50, 6795.00, 96.03),
 			Vector(-6112.50, 6845.00, 96.03)
 		]
+	},
+
+	// Death Toll (Boathouse 2nd-floor open wrap-around balcony + 1st-floor resource/dock veranda)
+	c10m5_houseboat =
+	{
+		hold =
+		[
+			// Slots 0..3: Core 4-survivor high-ground squad (2nd-floor open balcony/awning 360-degree FOV)
+			// NW front awning, NE minigun balcony, mid-East balcony, SW rear deck above medkits/ammo
+			Vector(3790.00, -3975.00, -22.80),
+			Vector(4012.50, -4000.00, -24.00),
+			Vector(4075.00, -4275.00, -24.00),
+			Vector(3800.00, -4462.50, -24.00),
+
+			// Slots 4..7: Extended 8-survivor perimeter (2F SE corner + 1F NW/SW/SE veranda flanking resources & dock)
+			Vector(4025.00, -4462.50, -24.00),
+			Vector(3550.00, -4120.00, -152.00),
+			Vector(3575.00, -4637.50, -152.00),
+			Vector(4162.50, -4625.00, -152.00)
+		],
+
+		tank =
+		[
+			// Wide front courtyard & shoreline Tank-kiting ring
+			Vector(3362.50, -3437.50, -146.90),
+			Vector(3662.50, -3737.50, -209.90),
+			Vector(3937.50, -3850.00, -201.10),
+			Vector(4112.50, -3662.50, -210.00),
+			Vector(3075.00, -3925.00, -191.10),
+			Vector(3325.00, -4075.00, -184.80),
+			Vector(3925.00, -3487.50, -152.30),
+			Vector(4400.00, -4062.50, -204.80)
+		]
 	}
 };

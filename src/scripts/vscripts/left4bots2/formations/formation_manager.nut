@@ -1672,6 +1672,20 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 	return true;
 }
 
+::L4BFormations._PrintChatHelp <- function()
+{
+	local lines = [
+		"[L4BFormations] Commands: !help | !form (!form_debug) - draw slots | !pos (!form_pos) - print Nav pos",
+		"[L4BFormations] Flow: !reform - re-enter formation | !forceform - force holdout | !scavenge - resume gascans | !tankform - Tank AI info",
+		"[L4BFormations] Toggles: !minigun [on|off] - mounted gun use | !roam [on|off] - local walk/run roaming"
+	];
+	foreach (line in lines)
+	{
+		Say(null, line, false);
+		printl(line);
+	}
+}
+
 ::L4BFormations._DispatchChatCommand <- function(player, rawText)
 {
 	if (player == null || !player.IsValid() || rawText == null)
@@ -1681,7 +1695,12 @@ if (!("_GunBaseForwards" in ::L4BFormations))
 
 	local text = strip(rawText).tolower();
 
-	if (text == "!form" || text == "!form_debug")
+	if (text == "!help" || text == "!form_help")
+	{
+		::L4BFormations._PrintChatHelp();
+		return true;
+	}
+	else if (text == "!form" || text == "!form_debug")
 	{
 		local key = ::L4BFormations._GetMapPresetKey();
 		if (key == null)
